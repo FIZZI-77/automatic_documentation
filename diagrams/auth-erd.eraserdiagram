@@ -1,0 +1,63 @@
+entity-relationship-diagram
+notation crows-feet
+typeface clean
+users [icon: user, color: blue] {
+  id uuid pk
+  email varchar unique
+  username varchar unique
+  password_hash text
+  email_verified bool
+  is_active bool
+  created_at timestamptz
+  updated_at timestamptz
+}
+sessions [icon: monitor, color: blue] {
+  id uuid pk
+  user_id uuid fk
+  client_id varchar
+  ip inet
+  user_agent text
+  is_revoked bool
+  expires_at timestamptz
+}
+refresh_tokens [icon: key, color: orange] {
+  id uuid pk
+  user_id uuid fk
+  session_id uuid fk
+  token_hash text unique
+  is_revoked bool
+  used_at timestamptz
+  replaced_by_token_id uuid
+  expires_at timestamptz
+}
+roles [icon: shield, color: purple] {
+  id uuid pk
+  name varchar unique
+  description text
+}
+user_roles {
+  user_id uuid pk
+  role_id uuid pk
+  assigned_at timestamptz
+}
+one_time_tokens [icon: key-round, color: orange] {
+  id uuid pk
+  user_id uuid fk
+  token_hash text unique
+  type varchar
+  expires_at timestamptz
+  used_at timestamptz
+}
+outbox_events [icon: send, color: green] {
+  id uuid pk
+  aggregate_id uuid
+  event_type varchar
+  payload jsonb
+  status varchar
+}
+users.id < sessions.user_id
+users.id < refresh_tokens.user_id
+sessions.id < refresh_tokens.session_id
+users.id < user_roles.user_id
+roles.id < user_roles.role_id
+users.id < one_time_tokens.user_id

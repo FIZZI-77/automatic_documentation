@@ -1,0 +1,67 @@
+entity-relationship-diagram
+notation crows-feet
+typeface clean
+user_profiles [icon: user, color: blue] {
+  id uuid pk
+  user_id uuid unique
+  full_name varchar
+  phone varchar
+  avatar_file_id uuid
+  preferred_contact_method varchar
+}
+work_profiles [icon: briefcase, color: blue] {
+  id uuid pk
+  user_profile_id uuid fk unique
+  department_id uuid
+  employee_number varchar unique
+  position varchar
+  status varchar
+  deactivated_at timestamptz
+}
+work_profile_status_history [icon: history, color: gray] {
+  id uuid pk
+  work_profile_id uuid fk
+  from_status varchar
+  to_status varchar
+  reason text
+  changed_by_user_id uuid
+}
+certification_types [icon: badge-check, color: purple] {
+  id uuid pk
+  code varchar unique
+  name varchar
+  default_validity_days int
+  requires_file bool
+  active bool
+}
+certification_type_skills {
+  id uuid pk
+  certification_type_id uuid fk
+  skill_id uuid
+  proficiency_level varchar
+  active bool
+}
+work_profile_certifications [icon: file-check, color: orange] {
+  id uuid pk
+  work_profile_id uuid fk
+  certification_type_id uuid fk
+  status varchar
+  certificate_file_id uuid
+  verified_by_user_id uuid
+  verified_at timestamptz
+}
+work_profile_skill_grants [icon: sparkles, color: green] {
+  id uuid pk
+  work_profile_id uuid fk
+  skill_id uuid
+  source_type varchar
+  source_id uuid
+  valid_until timestamptz
+  active bool
+}
+user_profiles.id < work_profiles.user_profile_id
+work_profiles.id < work_profile_status_history.work_profile_id
+work_profiles.id < work_profile_certifications.work_profile_id
+certification_types.id < work_profile_certifications.certification_type_id
+certification_types.id < certification_type_skills.certification_type_id
+work_profiles.id < work_profile_skill_grants.work_profile_id

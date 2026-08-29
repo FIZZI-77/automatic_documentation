@@ -1,0 +1,18 @@
+entity-relationship-diagram
+notation crows-feet
+typeface clean
+files [icon: file, color: blue] {
+  id uuid pk
+  owner_user_id uuid
+  resource_type varchar
+  resource_id uuid
+  name varchar
+  content_type varchar
+  size bigint
+  checksum varchar
+  object_key varchar unique
+  status varchar
+  created_at timestamptz
+  updated_at timestamptz
+  deleted_at timestamptz
+}

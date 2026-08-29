@@ -1,44 +1,233 @@
-# Department Service
+# Department Service — Detailed Design
 
-> **Источник истины:** ветка `test`, commit `b944502fd1fd72ad91ab7a8f06851d90e7a5c19e`. Документация сверена с текущим кодом и Kubernetes manifests.
+> **Source of truth:** `test` @ `b944502fd1fd72ad91ab7a8f06851d90e7a5c19e`. Страница сверена с текущими models/service/repository/migrations и runtime wiring.
 
-## Department Service
 
-Department является system of record для organizational departments.
+## Source layout
 
-Statuses:
+Основные source-of-truth файлы этого bounded context:
 
 ```text
-ACTIVE
-INACTIVE
-ARCHIVED
+Department_Service/
+├── models/                 domain structures, enums, input/result DTO
+├── src/core/service/       business/application logic
+├── src/core/repository/    persistence queries and transactional operations
+├── src/core/handler/       gRPC transport mapping (если выделен отдельной папкой)
+├── src/cmd/server/         bootstrap, dependencies, workers/consumers
+└── scheme/                 SQL/ClickHouse migrations
 ```
 
-Другие сервисы хранят `department_id` как logical reference.
+При расхождении старого README с реализацией приоритет имеют `models`, `src/core/service`, runtime wiring в `src/cmd/server` и `scheme`.
 
-Cross-service FK не используются.
+## 1. Responsibility
 
-Основные операции:
-- create;
-- get;
-- list;
-- update;
-- archive/delete semantics.
+Department Service — небольшой, но архитектурно важный bounded context. Он является **единственным владельцем справочника departments**. Остальные сервисы хранят `department_id` как UUID и не создают cross-database FK.
 
-Mutation rules находятся внутри service layer.
+Это означает:
 
-Kafka:
+```text
+Profile.work_profiles.department_id  -- logical -->
+Department.departments.id
+
+Brigade.brigades.department_id       -- logical -->
+Department.departments.id
+
+Ticket.tickets.department_id         -- logical -->
+Department.departments.id
+```
+
+## 2. Internal architecture
+
+```text
+gRPC handler
+   ↓
+DepartmentService
+   ↓
+Repository / idempotency / outbox
+   ↓
+PostgreSQL
+```
+
+Сервис не должен знать о внутренних таблицах Profile/Brigade/Ticket.
+
+## 3. Domain model
+
+`Department`:
+- `ID`;
+- `Name`;
+- `Description`;
+- `Status`;
+- timestamps.
+
+Lifecycle:
+
+```text
+ACTIVE -> INACTIVE
+ACTIVE/INACTIVE -> ARCHIVED
+```
+
+`ARCHIVED` означает, что department нельзя использовать для новых operational links. Старые данные в других сервисах сохраняются.
+
+## 4. Database model
+
+```entity-relationship-diagram
+notation crows-feet
+typeface clean
+departments [icon: building, color: blue] {
+  id uuid pk
+  name varchar unique
+  description text
+  status varchar
+  created_at timestamp
+  updated_at timestamp
+}
+outbox_events [icon: send, color: green] {
+  id uuid pk
+  aggregate_id uuid
+  event_type varchar
+  payload jsonb
+  status varchar
+  attempts int
+}
+idempotency_keys [icon: key-round, color: orange] {
+  id uuid pk
+  actor_key varchar
+  operation varchar
+  idempotency_key varchar
+  request_hash varchar
+  status varchar
+}
+```
+
+
+### `departments`
+
+System of record для organizational units.
+
+| Поле | Тип | Ограничения / default | Зачем нужно |
+| --- | --- | --- | --- |
+| `id` | `UUID` | PK | Department ID генерируется application/repository и распространяется как logical reference. |
+| `name` | `VARCHAR(255)` | NOT NULL, UNIQUE | Уникальное человекочитаемое имя department. |
+| `description` | `TEXT` | NOT NULL, default `''` | Описание области ответственности. |
+| `status` | `VARCHAR(32)` | default `ACTIVE`, CHECK | `ACTIVE \| INACTIVE \| ARCHIVED`. |
+| `created_at` | `TIMESTAMP` | default now() | Время создания записи; используется для аудита, сортировки и retention/query patterns. |
+| `updated_at` | `TIMESTAMP` | default now() | Время последнего изменения записи. |
+
+**Индексы и query patterns**
+
+- `departments_status_idx` — operational filtering active/inactive/archived.
+- `departments_created_at_idx`, `updated_at_idx` — pagination/sort.
+
+### `outbox_events`
+
+Transactional Outbox для `departments.events.v1`.
+
+| Поле | Тип | Ограничения / default | Зачем нужно |
+| --- | --- | --- | --- |
+| `id` | `UUID` | PK | Primary key сущности. |
+| `aggregate_type` | `VARCHAR(100)` | NOT NULL |  |
+| `aggregate_id` | `UUID` | NOT NULL | Идентификатор связанной сущности. |
+| `event_type` | `VARCHAR(100)` | NOT NULL | Тип доменного/интеграционного события. |
+| `payload` | `JSONB` | NOT NULL | Сериализованное тело события; JSONB позволяет сохранять event contract без жёсткой табличной схемы. |
+| `status` | `VARCHAR(50)` | PENDING/PROCESSING/SENT/FAILED | Текущее состояние сущности/процесса; допустимые значения ограничиваются доменной state machine. |
+| `attempts` | `INT` | default 0 | Количество попыток обработки/доставки; используется retry/backoff логикой. |
+| `last_error` | `TEXT` | NULL | Последняя техническая ошибка; нужна для диагностики и retry policy. |
+| `next_attempt_at` | `TIMESTAMP` | default now() | Не раньше какого момента worker может повторить обработку. |
+| `locked_at` | `TIMESTAMP` | NULL | Время захвата записи worker-ом; помогает координировать конкурентных consumers/workers. |
+| `created_at` | `TIMESTAMP` | default now() | Время создания записи; используется для аудита, сортировки и retention/query patterns. |
+| `sent_at` | `TIMESTAMP` | NULL | Время успешной публикации/доставки. |
+
+### `idempotency_keys`
+
+Идемпотентность write operations.
+
+| Поле | Тип | Ограничения / default | Зачем нужно |
+| --- | --- | --- | --- |
+| `id` | `UUID` | PK | Primary key сущности. |
+| `actor_key` | `VARCHAR(128)` | NOT NULL | Стабильный ключ инициатора для scope идемпотентности. |
+| `operation` | `VARCHAR(100)` | NOT NULL | Имя бизнес-операции, к которой относится idempotency key. |
+| `idempotency_key` | `VARCHAR(128)` | NOT NULL | Ключ повтора запроса, присланный caller-ом. |
+| `request_hash` | `VARCHAR(128)` | NOT NULL | Hash нормализованного запроса; позволяет обнаружить повторное использование ключа с другим payload. |
+| `status` | `VARCHAR(32)` | PROCESSING/COMPLETED/FAILED | Текущее состояние сущности/процесса; допустимые значения ограничиваются доменной state machine. |
+| `response` | `JSONB` | NULL | Сохранённый результат завершённой идемпотентной операции. |
+| `error` | `TEXT` | NULL | Сохранённая ошибка операции или генерации. |
+| `resource_type` | `VARCHAR(100)` | NULL | Тип созданного/изменённого ресурса. |
+| `resource_id` | `UUID` | NULL | ID созданного/изменённого ресурса. |
+| `created_at` | `TIMESTAMP` | default now() | Время создания записи; используется для аудита, сортировки и retention/query patterns. |
+| `updated_at` | `TIMESTAMP` | default now() | Время последнего изменения записи. |
+| `expires_at` | `TIMESTAMP` | default +24h | Время истечения срока действия записи/токена/резерва. |
+
+
+## 5. Service methods
+
+| Метод | Назначение | Правила |
+| --- | --- | --- |
+| `CreateDepartment` | Создаёт department. | Требует admin; новый department operationally ACTIVE по default. |
+| `GetDepartmentByID` | Read-only lookup по UUID. | Используется также Profile/Brigade для validation. |
+| `ListDepartments` | Фильтрация, pagination, sorting. | Фильтры по status/time; total count. |
+| `UpdateDepartment` | Patch update name/description/status. | Admin-only; обновляются только переданные поля. |
+| `DeleteDepartment` | Удаление/архивация согласно repository semantics. | Не должно ломать logical references в других сервисах. |
+
+
+## 6. Create flow
+
+```sequence-diagram
+typeface clean
+autoNumber on
+Admin [icon: user] > Gateway [icon: gateway]: POST /departments/create
+Gateway > Department [icon: server]: CreateDepartment(name,description,roles)
+Department > Department: require admin + validate input
+Department > PostgreSQL [icon: postgresql]: BEGIN
+Department > PostgreSQL: INSERT department
+Department > PostgreSQL: INSERT outbox event
+Department > PostgreSQL: COMMIT
+Department > Gateway: Department
+Department --> Kafka [icon: kafka]: departments.events.v1 via relay
+```
+
+
+## 7. Why no cross-service foreign keys
+
+Если Profile DB имел бы FK на Department DB, это связало бы:
+- availability databases;
+- migration order;
+- backup/restore lifecycle;
+- scaling/failover;
+- ownership.
+
+Текущая модель вместо этого использует synchronous validation (`GetDepartmentByID`) либо в будущем может перейти на local projection.
+
+## 8. Events
+
+Department публикует domain changes в:
 
 ```text
 departments.events.v1
 ```
 
----
+через outbox. Consumers могут строить projection и уйти от direct lookup для read-heavy paths.
 
+## 9. Operational concerns
 
----
+- `name` unique — rename является domain-significant operation.
+- Архивация предпочтительнее физического удаления.
+- При архивировании department связанные work profiles/brigades/tickets автоматически не исчезают: это отдельные bounded contexts.
+- Массовая деактивация зависимых сущностей должна оформляться отдельным workflow/saga, а не SQL cascade между сервисами.
+- Outbox lag должен мониториться как integration health.
 
-## Related documentation
+## 10. Related
 
 - [Profile Service](profile.md)
 - [Brigade Service](brigade.md)
+- [Ticket Service](ticket.md)
+- [Kafka architecture](../architecture/kafka-event-architecture.md)
+
+
+---
+
+## Diagram source files
+
+Эти же диаграммы сохранены отдельно в `.eraserdiagram`, чтобы их можно было редактировать как diagram-as-code:
+
+- [`department-erd.eraserdiagram`](../diagrams/department-erd.eraserdiagram)
+- [`department-sequence.eraserdiagram`](../diagrams/department-sequence.eraserdiagram)

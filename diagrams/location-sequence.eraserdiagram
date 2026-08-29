@@ -1,0 +1,18 @@
+sequence-diagram
+typeface clean
+autoNumber on
+Transponder [icon: radio] > Location [icon: server]: RecordPosition(event_id,sequence,coords)
+Location > Redis [icon: redis]: Lua: dedup/order + current hash + mappings + GEO + last_seen
+alt [label: accepted new point] {
+  Location > Buffer [icon: layers]: non-blocking Add(position)
+  Location > Transponder: accepted
+  par [label: background history flush] {
+    Buffer > PostGIS [icon: postgresql]: CopyFrom(batch)
+  }
+}
+else [label: exact duplicate event_id] {
+  Location > Transponder: Duplicate=true
+}
+else [label: older/equal sequence, different event] {
+  Location > Transponder: ErrOutOfOrderPosition
+}

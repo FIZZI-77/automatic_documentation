@@ -1,0 +1,12 @@
+sequence-diagram
+typeface clean
+autoNumber on
+Admin [icon: user] > Gateway [icon: gateway]: POST /departments/create
+Gateway > Department [icon: server]: CreateDepartment(name,description,roles)
+Department > Department: require admin + validate input
+Department > PostgreSQL [icon: postgresql]: BEGIN
+Department > PostgreSQL: INSERT department
+Department > PostgreSQL: INSERT outbox event
+Department > PostgreSQL: COMMIT
+Department > Gateway: Department
+Department --> Kafka [icon: kafka]: departments.events.v1 via relay

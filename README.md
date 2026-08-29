@@ -62,6 +62,12 @@
 
 ### Reference
 
+- [Database Schema Index](reference/database-schema-index.md)
+- [Service Method Index](reference/service-method-index.md)
+- [Event Catalog](reference/event-catalog.md)
+- [Data Ownership](reference/data-ownership.md)
+- [Eraser Diagram Sources](diagrams/README.md)
+
 - [HTTP API Surface](reference/http-api.md)
 - [Port Map](reference/ports.md)
 - [Repository Source Map](reference/source-map.md)

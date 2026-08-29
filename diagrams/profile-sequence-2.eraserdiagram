@@ -1,0 +1,16 @@
+sequence-diagram
+typeface clean
+autoNumber on
+Admin [icon: user] > Gateway [icon: gateway]: Verify certification
+Gateway > Profile [icon: server]: VerifyWorkProfileCertification
+Profile > PostgreSQL [icon: postgresql]: Lock/load certification
+Profile > Profile: validate PENDING + permissions
+Profile > PostgreSQL: mark VERIFIED
+Profile > PostgreSQL: load certification_type_skills
+loop [label: each mapped skill] {
+  Profile > PostgreSQL: create skill grant(source=CERTIFICATION)
+}
+Profile > PostgreSQL: append outbox event
+Profile > Gateway: certification + skill grants
+Profile --> Kafka [icon: kafka]: profile event via outbox relay
+Kafka --> Brigade [icon: server]: update worker-skill projection

@@ -1,0 +1,11 @@
+sequence-diagram
+typeface clean
+autoNumber on
+Client > Gateway: Request download URL
+Gateway > FileService: GetDownloadURL(file_id, actor)
+FileService > PostgreSQL [icon: postgresql]: load metadata
+FileService > FileService: owner/privileged/resource authorization
+FileService > MinIO [icon: minio]: presign GET object_key
+FileService > Gateway: temporary URL
+Gateway > Client: URL + expiry
+Client > MinIO: GET object directly

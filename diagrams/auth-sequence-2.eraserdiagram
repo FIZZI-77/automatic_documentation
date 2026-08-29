@@ -1,0 +1,16 @@
+sequence-diagram
+typeface clean
+autoNumber on
+Client > Gateway: POST /auth/refresh
+Gateway > Auth: Refresh(raw refresh token)
+Auth > Auth: Hash supplied token
+Auth > PostgreSQL: Find refresh token + session
+alt [label: token/session valid] {
+  Auth > PostgreSQL: Mark old token used/revoked
+  Auth > Auth: Generate new token pair
+  Auth > PostgreSQL: Store new refresh hash + replacement chain
+  Auth > Gateway: New access + refresh
+}
+else [label: expired/revoked/replayed] {
+  Auth > Gateway: Unauthenticated / invalid token
+}

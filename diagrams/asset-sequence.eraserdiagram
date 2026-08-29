@@ -1,0 +1,12 @@
+sequence-diagram
+typeface clean
+autoNumber on
+Operator [icon: user] > Gateway [icon: gateway]: Record incident/repair/inspection
+Gateway > Asset [icon: building-2]: domain command
+Asset > PostgreSQL [icon: postgresql]: persist operational fact
+Asset > PostgreSQL: query RiskFacts(last 90d, age, inspection, condition)
+Asset > Asset: calculate explainable score
+Asset > PostgreSQL: save failure_prediction + asset risk snapshot
+Asset > PostgreSQL: append outbox event
+Asset > Gateway: domain record + prediction
+Asset --> Kafka [icon: kafka]: assets.events.v1

@@ -1,0 +1,19 @@
+flow-chart
+typeface clean
+Pending [label: PENDING, color: blue]
+Reserved [label: RESERVED, color: purple]
+Confirming [label: CONFIRMING, color: orange]
+Assigned [label: ASSIGNED, color: green]
+Failed [label: FAILED, color: red]
+Cancelled [label: CANCELLED, color: gray]
+Expired [label: EXPIRED, color: gray]
+Pending > Reserved: reserve brigade
+Reserved > Confirming: begin confirm
+Confirming > Assigned: ticket assigned
+Pending > Cancelled
+Reserved > Cancelled
+Pending > Expired: TTL
+Reserved > Expired: TTL/recovery
+Pending > Failed
+Reserved > Failed
+Confirming > Failed: compensation

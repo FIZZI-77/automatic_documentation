@@ -1,0 +1,11 @@
+sequence-diagram
+typeface clean
+autoNumber on
+Gateway > Report: Create completion report(snapshot)
+Report > Report: use immutable ticket/brigade/member names from request
+Report > Generator: render completion act
+Report > File: store artifact
+File > Report: file_id
+Report --> Kafka [icon: kafka]: reports.events.v1 completion result
+Kafka --> Ticket [icon: ticket]: completion result
+Ticket > TicketDB [icon: postgresql]: set completion_file_id/status

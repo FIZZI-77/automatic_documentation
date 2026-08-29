@@ -1,25 +1,48 @@
-# Domain Services
+# Domain Services — Detailed Developer Documentation
 
-Backend состоит из 15 Go/gRPC сервисов. Каждый сервис владеет своей доменной моделью и persistence boundary.
+Каждая service page теперь является не кратким overview, а подробным developer/design reference.
 
-| Service | Main responsibility |
+Обычно внутри страницы есть:
+
+1. bounded context и ответственность;
+2. фактическое source layout;
+3. внутренние layers;
+4. domain models/enums/state machines;
+5. **ERD в Eraser diagram-as-code**;
+6. **каждая DB table и каждое поле с объяснением назначения**;
+7. indexes/constraints и зачем они нужны;
+8. основные service methods и side effects;
+9. sequence/flow diagrams ключевых workflows;
+10. synchronous dependencies;
+11. Kafka producer/consumer/outbox/inbox;
+12. concurrency/idempotency/consistency;
+13. security и failure modes;
+14. links на отдельные `.eraserdiagram` sources.
+
+| Service | Detailed documentation |
 |---|---|
-| [Auth](auth.md) | Identity, JWT, sessions |
-| [Profile](profile.md) | User/work profiles, certifications |
-| [Department](department.md) | Organizational departments |
-| [Brigade](brigade.md) | Brigades, members, skills, zones |
-| [Ticket](ticket.md) | Ticket lifecycle |
-| [Dispatch](dispatch.md) | Assignment orchestration |
-| [Location](location.md) | Live geolocation and history |
-| [Routing](routing.md) | Routes, ETA, candidate ranking |
-| [File](file.md) | File metadata and object storage |
-| [SLA](sla.md) | Response/resolution deadlines |
-| [Notification](notification.md) | Durable notifications and delivery |
-| [Audit](audit.md) | Append-only audit read model |
-| [Analytics](analytics.md) | ClickHouse analytical read model |
-| [Report](report.md) | Async report generation |
-| [Asset](asset.md) | City infrastructure registry and risk model |
+| Auth | [Auth Service](auth.md) |
+| Profile | [Profile Service](profile.md) |
+| Department | [Department Service](department.md) |
+| Brigade | [Brigade Service](brigade.md) |
+| Ticket | [Ticket Service](ticket.md) |
+| Dispatch | [Dispatch Service](dispatch.md) |
+| Location | [Location Service](location.md) |
+| Routing | [Routing Service](routing.md) |
+| File | [File Service](file.md) |
+| SLA | [SLA Service](sla.md) |
+| Notification | [Notification Service](notification.md) |
+| Audit | [Audit Service](audit.md) |
+| Analytics | [Analytics Service](analytics.md) |
+| Report | [Report Service](report.md) |
+| Asset | [Asset Service](asset.md) |
 
-See also:
-- [Service Communication](../architecture/service-communication.md)
-- [Kafka & Event-Driven Architecture](../architecture/kafka-event-architecture.md)
+## Cross-service indexes
+
+- [Correct synchronous communication graph](../architecture/service-communication.md)
+- [Kafka/event architecture](../architecture/kafka-event-architecture.md)
+- [Database schema index](../reference/database-schema-index.md)
+- [Service method index](../reference/service-method-index.md)
+- [Event catalog](../reference/event-catalog.md)
+- [Data ownership](../reference/data-ownership.md)
+- [Diagram sources](../diagrams/README.md)

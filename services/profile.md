@@ -1,65 +1,466 @@
-# Profile Service
+# Profile Service — Detailed Design
 
-> **Источник истины:** ветка `test`, commit `b944502fd1fd72ad91ab7a8f06851d90e7a5c19e`. Документация сверена с текущим кодом и Kubernetes manifests.
+> **Source of truth:** `test` @ `b944502fd1fd72ad91ab7a8f06851d90e7a5c19e`. Страница сверена с текущими models/service/repository/migrations и runtime wiring.
 
-## Profile Service
 
-Profile разделяет две модели.
+## Source layout
 
-## UserProfile
-- full name;
-- phone;
-- avatar file ID;
-- preferred contact method.
-
-## WorkProfile
-- user profile;
-- department;
-- employee number;
-- position;
-- work status.
-
-Statuses:
+Основные source-of-truth файлы этого bounded context:
 
 ```text
-ACTIVE
-INACTIVE
-ON_SHIFT
-OFF_SHIFT
-SUSPENDED
+Profile_Service/
+├── models/                 domain structures, enums, input/result DTO
+├── src/core/service/       business/application logic
+├── src/core/repository/    persistence queries and transactional operations
+├── src/core/handler/       gRPC transport mapping (если выделен отдельной папкой)
+├── src/cmd/server/         bootstrap, dependencies, workers/consumers
+└── scheme/                 SQL/ClickHouse migrations
 ```
 
-Profile также управляет:
-- certification types;
-- worker certifications;
-- certification verification/rejection/revocation;
-- skill grants;
-- effective worker skills.
+При расхождении старого README с реализацией приоритет имеют `models`, `src/core/service`, runtime wiring в `src/cmd/server` и `scheme`.
 
-Каталог skills принадлежит Brigade Service.
+## 1. Responsibility
 
-Sync dependencies:
+Profile Service владеет **персональным и рабочим представлением пользователя**, но сознательно не владеет credentials и ролями — это Auth Service. Он также не владеет departments и глобальным skills catalogue: они являются логическими ссылками на Department и Brigade.
+
+Главное разделение модели:
 
 ```text
-Profile -> Auth
-Profile -> Department
+Auth User
+   |
+   | logical user_id
+   v
+UserProfile        — гражданские/контактные данные
+   |
+   | 1:1
+   v
+WorkProfile        — рабочая сущность
+   |
+   +-- Department logical reference
+   +-- Certifications
+   +-- Effective Skill Grants
 ```
 
-Kafka output:
+## 2. Internal layers
 
 ```text
-profiles.events.v1
+gRPC Handler
+   ↓
+UserProfileService / WorkProfileService / CertificationService / InternalService
+   ↓
+Repositories + transactional helpers
+   ↓
+PostgreSQL
 ```
 
-Brigade поддерживает локальную projection этих events.
+External sync dependencies:
+- Auth — account/user validation where required;
+- Department — active department validation.
+
+Async output:
+- `profiles.events.v1` through outbox.
+
+Brigade consumes profile events to maintain worker/member skill projection.
+
+## 3. Core domain rules
+
+- Один Auth user имеет максимум один `UserProfile`.
+- Один `UserProfile` имеет максимум один `WorkProfile`.
+- Worker относится к одному department at a time.
+- `PHONE` как preferred contact method требует phone.
+- `INACTIVE` work profile может иметь `deactivated_at`; active statuses не должны хранить ложный deactivation timestamp.
+- Certification становится источником skills только после `VERIFIED`.
+- Revoke/expire certification должен revoke derived skill grants.
+- Manual grant и certification grant различаются через `source_type`.
+- Cross-service IDs не оформляются FK к чужим databases.
+
+## 4. Database model
+
+```entity-relationship-diagram
+notation crows-feet
+typeface clean
+user_profiles [icon: user, color: blue] {
+  id uuid pk
+  user_id uuid unique
+  full_name varchar
+  phone varchar
+  avatar_file_id uuid
+  preferred_contact_method varchar
+}
+work_profiles [icon: briefcase, color: blue] {
+  id uuid pk
+  user_profile_id uuid fk unique
+  department_id uuid
+  employee_number varchar unique
+  position varchar
+  status varchar
+  deactivated_at timestamptz
+}
+work_profile_status_history [icon: history, color: gray] {
+  id uuid pk
+  work_profile_id uuid fk
+  from_status varchar
+  to_status varchar
+  reason text
+  changed_by_user_id uuid
+}
+certification_types [icon: badge-check, color: purple] {
+  id uuid pk
+  code varchar unique
+  name varchar
+  default_validity_days int
+  requires_file bool
+  active bool
+}
+certification_type_skills {
+  id uuid pk
+  certification_type_id uuid fk
+  skill_id uuid
+  proficiency_level varchar
+  active bool
+}
+work_profile_certifications [icon: file-check, color: orange] {
+  id uuid pk
+  work_profile_id uuid fk
+  certification_type_id uuid fk
+  status varchar
+  certificate_file_id uuid
+  verified_by_user_id uuid
+  verified_at timestamptz
+}
+work_profile_skill_grants [icon: sparkles, color: green] {
+  id uuid pk
+  work_profile_id uuid fk
+  skill_id uuid
+  source_type varchar
+  source_id uuid
+  valid_until timestamptz
+  active bool
+}
+user_profiles.id < work_profiles.user_profile_id
+work_profiles.id < work_profile_status_history.work_profile_id
+work_profiles.id < work_profile_certifications.work_profile_id
+certification_types.id < work_profile_certifications.certification_type_id
+certification_types.id < certification_type_skills.certification_type_id
+work_profiles.id < work_profile_skill_grants.work_profile_id
+```
+
+
+### `user_profiles`
+
+Гражданский/общий профиль. Один `UserProfile` на один Auth user.
+
+| Поле | Тип | Ограничения / default | Зачем нужно |
+| --- | --- | --- | --- |
+| `id` | `UUID` | PK, `gen_random_uuid()` | Primary key сущности. |
+| `user_id` | `UUID` | NOT NULL; unique index | Logical reference на Auth Service. Unique index обеспечивает 1:1 account ↔ profile. |
+| `full_name` | `VARCHAR(255)` | NOT NULL; trim length 2..255 | ФИО/отображаемое имя пользователя. |
+| `phone` | `VARCHAR(32)` | NULL; regexp `+` + 8..15 digits | Телефон; нужен только если пользователь его указал. |
+| `avatar_file_id` | `UUID` | NULL | Logical reference на File Service object metadata. |
+| `preferred_contact_method` | `VARCHAR(16)` | default `EMAIL`; CHECK `EMAIL\|PHONE\|PUSH` | Предпочитаемый канал связи. `PHONE` требует non-null phone. |
+| `created_at` | `TIMESTAMPTZ` | default `now()` | Время создания записи; используется для аудита, сортировки и retention/query patterns. |
+| `updated_at` | `TIMESTAMPTZ` | default `now()` | Время последнего изменения записи. |
+
+**Индексы и query patterns**
+
+- `user_profiles_user_id_uidx` — 1 profile per Auth user.
+- `lower(full_name)` — case-insensitive search.
+- `phone` partial index — поиск только non-null phones.
+- `avatar_file_id` partial index — связи с File.
+- `created_at/updated_at` — pagination/sort.
+
+### `work_profiles`
+
+Рабочее расширение UserProfile. Один work profile на один user profile.
+
+| Поле | Тип | Ограничения / default | Зачем нужно |
+| --- | --- | --- | --- |
+| `id` | `UUID` | PK, `gen_random_uuid()` | Primary key сущности. |
+| `user_profile_id` | `UUID` | FK → user_profiles, CASCADE; unique index | 1:1 extension гражданского профиля. |
+| `department_id` | `UUID` | NOT NULL | Logical reference на Department Service; один worker закреплён за одним department. |
+| `employee_number` | `VARCHAR(64)` | NULL; case-insensitive unique when non-null | Табельный/служебный номер. |
+| `position` | `VARCHAR(128)` | NOT NULL; trim length 2..128 | Должность работника. |
+| `status` | `VARCHAR(32)` | default `ACTIVE`; CHECK | `ACTIVE \| INACTIVE \| ON_SHIFT \| OFF_SHIFT \| SUSPENDED`. |
+| `deactivated_at` | `TIMESTAMPTZ` | NULL; допускается при INACTIVE | Время деактивации профиля. |
+| `created_at` | `TIMESTAMPTZ` | default now() | Время создания записи; используется для аудита, сортировки и retention/query patterns. |
+| `updated_at` | `TIMESTAMPTZ` | default now() | Время последнего изменения записи. |
+
+**Индексы и query patterns**
+
+- `department_id` и `(department_id,status)` — staff lists и operational filtering.
+- `employee_number` case-insensitive unique — не допускает дубли табельного номера.
+- `status`, `position`, timestamps — фильтры и сортировки.
+
+### `work_profile_status_history`
+
+Неизменяемая бизнес-история смены рабочего статуса.
+
+| Поле | Тип | Ограничения / default | Зачем нужно |
+| --- | --- | --- | --- |
+| `id` | `UUID` | PK | Primary key сущности. |
+| `work_profile_id` | `UUID` | FK → work_profiles, CASCADE | Идентификатор рабочего профиля. |
+| `from_status` | `VARCHAR(32)` | NULL, CHECK |  |
+| `to_status` | `VARCHAR(32)` | NOT NULL, CHECK |  |
+| `reason` | `TEXT` | default `''` | Причина перехода. |
+| `changed_by_user_id` | `UUID` | NULL | Actor, инициировавший изменение. |
+| `request_id` | `VARCHAR(128)` | NULL | Correlation с edge request. |
+| `created_at` | `TIMESTAMPTZ` | default now() | Время создания записи; используется для аудита, сортировки и retention/query patterns. |
+
+**Индексы и query patterns**
+
+- `(work_profile_id, created_at DESC)` — timeline профиля.
+- `to_status` — поиск переходов по типу.
+- `changed_by_user_id`, `request_id` — аудит/incident investigation.
+
+### `certification_types`
+
+Справочник типов сертификатов/квалификаций.
+
+| Поле | Тип | Ограничения / default | Зачем нужно |
+| --- | --- | --- | --- |
+| `id` | `UUID` | PK | Primary key сущности. |
+| `code` | `VARCHAR(64)` | NOT NULL; unique on lower(code) | Стабильный машинный идентификатор типа. |
+| `name` | `VARCHAR(255)` | NOT NULL | Человекочитаемое название. |
+| `description` | `TEXT` | NULL |  |
+| `default_validity_days` | `INTEGER` | NULL; >0 | Срок действия по умолчанию. |
+| `requires_file` | `BOOLEAN` | default true | Обязательно ли прикладывать File Service document. |
+| `active` | `BOOLEAN` | default true | Можно ли использовать type для новых certifications. |
+| `created_at` | `TIMESTAMPTZ` | default now() | Время создания записи; используется для аудита, сортировки и retention/query patterns. |
+| `updated_at` | `TIMESTAMPTZ` | default now() | Время последнего изменения записи. |
+
+### `certification_type_skills`
+
+Какие skill capabilities даёт подтверждённый тип сертификата.
+
+| Поле | Тип | Ограничения / default | Зачем нужно |
+| --- | --- | --- | --- |
+| `id` | `UUID` | PK | Primary key сущности. |
+| `certification_type_id` | `UUID` | FK → certification_types, CASCADE | Идентификатор связанной сущности. |
+| `skill_id` | `UUID` | NOT NULL | Logical reference на глобальный skill catalogue Brigade Service. |
+| `proficiency_level` | `VARCHAR(64)` | NULL | Опциональная градация квалификации. |
+| `active` | `BOOLEAN` | default true | Soft-disable mapping без удаления истории. |
+| `created_at` | `TIMESTAMPTZ` | default now() | Время создания записи; используется для аудита, сортировки и retention/query patterns. |
+| `updated_at` | `TIMESTAMPTZ` | default now() | Время последнего изменения записи. |
+
+**Индексы и query patterns**
+
+- Partial UNIQUE `(certification_type_id,skill_id) WHERE active=true` — одна активная mapping.
+- `skill_id` — поиск certifications, дающих конкретный skill.
+
+### `work_profile_certifications`
+
+Конкретные сертификаты конкретного работника.
+
+| Поле | Тип | Ограничения / default | Зачем нужно |
+| --- | --- | --- | --- |
+| `id` | `UUID` | PK | Primary key сущности. |
+| `work_profile_id` | `UUID` | FK → work_profiles, CASCADE | Идентификатор рабочего профиля. |
+| `certification_type_id` | `UUID` | FK → certification_types | Идентификатор связанной сущности. |
+| `certificate_number` | `VARCHAR(128)` | NULL | Номер документа. |
+| `issuer` | `VARCHAR(255)` | NULL | Кем выдан. |
+| `issued_at` | `DATE` | NULL | Дата выдачи. |
+| `expires_at` | `DATE` | NULL; >= issued_at | Дата окончания действия. |
+| `status` | `VARCHAR(32)` | default `PENDING`; CHECK | `PENDING \| VERIFIED \| REJECTED \| EXPIRED \| REVOKED`. |
+| `certificate_file_id` | `UUID` | NULL | Logical reference на File Service. |
+| `verified_by_user_id` | `UUID` | NULL; required for VERIFIED | Кто подтвердил. |
+| `verified_at` | `TIMESTAMPTZ` | NULL; required for VERIFIED | Когда подтверждено. |
+| `rejection_reason` | `TEXT` | NULL | Причина отказа. |
+| `created_at` | `TIMESTAMPTZ` | default now() | Время создания записи; используется для аудита, сортировки и retention/query patterns. |
+| `updated_at` | `TIMESTAMPTZ` | default now() | Время последнего изменения записи. |
+
+**Индексы и query patterns**
+
+- `work_profile_id` — certification list worker-а.
+- `certification_type_id` — отчёты по типам.
+- `status`/`expires_at` — verification/expiration worker.
+- `certificate_file_id` — связь с File.
+
+### `work_profile_skill_grants`
+
+Нормализованное представление эффективных skills работника.
+
+| Поле | Тип | Ограничения / default | Зачем нужно |
+| --- | --- | --- | --- |
+| `id` | `UUID` | PK | Primary key сущности. |
+| `work_profile_id` | `UUID` | FK → work_profiles, CASCADE | Идентификатор рабочего профиля. |
+| `skill_id` | `UUID` | NOT NULL | Logical reference на Brigade skill catalogue. |
+| `source_type` | `VARCHAR(32)` | CHECK `MANUAL\|CERTIFICATION` | Откуда взялся skill. |
+| `source_id` | `UUID` | NULL; обязателен для CERTIFICATION | ID certification/source grant. |
+| `proficiency_level` | `VARCHAR(64)` | NULL |  |
+| `valid_until` | `TIMESTAMPTZ` | NULL | Ограничение срока skill. |
+| `active` | `BOOLEAN` | default true | Soft revoke. |
+| `created_at` | `TIMESTAMPTZ` | default now() | Время создания записи; используется для аудита, сортировки и retention/query patterns. |
+| `revoked_at` | `TIMESTAMPTZ` | NULL; required when inactive | Когда grant был отозван. |
+
+**Индексы и query patterns**
+
+- Unique active certification source prevents duplicate derived grants.
+- Unique active manual `(work_profile_id,skill_id,source_type)` prevents duplicate manual skill.
+- `valid_until` — expiry filtering.
+
+### `processed_events`
+
+Generic inbox/dedup table для асинхронных integrations.
+
+| Поле | Тип | Ограничения / default | Зачем нужно |
+| --- | --- | --- | --- |
+| `event_id` | `UUID` | PK | Уникальный идентификатор события для дедупликации и идемпотентной обработки. |
+| `event_type` | `VARCHAR(128)` | NOT NULL | Тип доменного/интеграционного события. |
+| `source_service` | `VARCHAR(128)` | NOT NULL | Producer/source of truth. |
+| `processed_at` | `TIMESTAMPTZ` | default now() | Время, когда consumer закончил обработку события. |
+
+**Индексы и query patterns**
+
+- `source_service` — audit/filter.
+- `processed_at` — retention/cleanup.
+
+### `outbox_events`
+
+Transactional Outbox Profile Service.
+
+| Поле | Тип | Ограничения / default | Зачем нужно |
+| --- | --- | --- | --- |
+| `id` | `UUID` | PK | Primary key сущности. |
+| `aggregate_type` | `VARCHAR(100)` | NOT NULL |  |
+| `aggregate_id` | `UUID` | NOT NULL | Идентификатор связанной сущности. |
+| `event_type` | `VARCHAR(100)` | NOT NULL | Тип доменного/интеграционного события. |
+| `payload` | `JSONB` | NOT NULL | Сериализованное тело события; JSONB позволяет сохранять event contract без жёсткой табличной схемы. |
+| `status` | `VARCHAR(50)` | default PENDING | Текущее состояние сущности/процесса; допустимые значения ограничиваются доменной state machine. |
+| `attempts` | `INT` | default 0 | Количество попыток обработки/доставки; используется retry/backoff логикой. |
+| `last_error` | `TEXT` | NULL | Последняя техническая ошибка; нужна для диагностики и retry policy. |
+| `next_attempt_at` | `TIMESTAMPTZ` | default now() | Не раньше какого момента worker может повторить обработку. |
+| `locked_at` | `TIMESTAMPTZ` | NULL | Время захвата записи worker-ом; помогает координировать конкурентных consumers/workers. |
+| `created_at` | `TIMESTAMPTZ` | default now() | Время создания записи; используется для аудита, сортировки и retention/query patterns. |
+| `sent_at` | `TIMESTAMPTZ` | NULL | Время успешной публикации/доставки. |
+
+**Индексы и query patterns**
+
+- `(status,next_attempt_at,created_at)` — relay work queue.
+- `(aggregate_type,aggregate_id)` — aggregate event history/diagnostics.
+- `locked_at WHERE non-null` — recovery of stuck processing.
+
+### `idempotency_keys`
+
+Idempotent write-state cache.
+
+| Поле | Тип | Ограничения / default | Зачем нужно |
+| --- | --- | --- | --- |
+| `id` | `UUID` | PK | Primary key сущности. |
+| `actor_key` | `VARCHAR(128)` | NOT NULL | Стабильный ключ инициатора для scope идемпотентности. |
+| `operation` | `VARCHAR(100)` | NOT NULL | Имя бизнес-операции, к которой относится idempotency key. |
+| `idempotency_key` | `VARCHAR(128)` | NOT NULL | Ключ повтора запроса, присланный caller-ом. |
+| `request_hash` | `VARCHAR(128)` | NOT NULL | Hash нормализованного запроса; позволяет обнаружить повторное использование ключа с другим payload. |
+| `status` | `VARCHAR(32)` | PROCESSING/COMPLETED/FAILED | Текущее состояние сущности/процесса; допустимые значения ограничиваются доменной state machine. |
+| `response` | `JSONB` | NULL | Сохранённый результат завершённой идемпотентной операции. |
+| `error` | `TEXT` | NULL | Сохранённая ошибка операции или генерации. |
+| `resource_type` | `VARCHAR(100)` | NULL | Тип созданного/изменённого ресурса. |
+| `resource_id` | `UUID` | NULL | ID созданного/изменённого ресурса. |
+| `created_at` | `TIMESTAMPTZ` | default now() | Время создания записи; используется для аудита, сортировки и retention/query patterns. |
+| `updated_at` | `TIMESTAMPTZ` | default now() | Время последнего изменения записи. |
+| `expires_at` | `TIMESTAMPTZ` | default +24h | Время истечения срока действия записи/токена/резерва. |
+
+
+## 5. Main application methods
+
+| Группа | Методы | Что делают |
+| --- | --- | --- |
+| User profile | `CreateUserProfile`, `GetUserProfileByID`, `GetUserProfileByUserID`, `GetMyUserProfile`, `ListUserProfiles`, `UpdateUserProfile` | CRUD/read модели общего профиля с ownership/access checks. |
+| Work profile | `CreateWorkProfile`, `GetWorkProfileByID`, `GetWorkProfileByUserID`, `ListWorkProfiles`, `UpdateWorkProfile`, `DeactivateWorkProfile`, `ChangeWorkProfileDepartment`, `SetWorkProfileStatus`, `GetWorkProfileStatusHistory` | Рабочий lifecycle, department membership и status history. |
+| Internal checks | `ResolveWorkingDepartment`, `CheckProfileCanJoinBrigade` | Внутренний API для определения operational department и допуска worker-а в brigade. |
+| Certification type | `CreateCertificationType`, `UpdateCertificationType`, `ListCertificationTypes`, `Add/Remove/ListCertificationTypeSkill` | Управление квалификационными templates и mapping на skills. |
+| Worker certifications | `Upload`, `Verify`, `Reject`, `Revoke`, `Expire`, `ListWorkProfileCertifications` | Полный lifecycle конкретных документов worker-а. |
+| Effective skills | `GrantManualWorkProfileSkill`, `RevokeWorkProfileSkillGrant`, `ListEffectiveWorkProfileSkills`, `BatchList...`, `CheckWorkProfileHasSkills` | Вычислимый/материализованный skill layer для Brigade/Dispatch. |
+
+
+## 6. Create/change WorkProfile flow
+
+```sequence-diagram
+typeface clean
+autoNumber on
+Gateway > Profile: Create/Change WorkProfile
+Profile > Auth: validate user/account when needed
+Profile > Department: GetDepartmentByID
+Department > Profile: ACTIVE department
+Profile > PostgreSQL: transaction
+Profile > PostgreSQL: work_profile + status/history + outbox
+Profile > Gateway: result
+```
+
+
+Department validation находится в Profile service orchestration, поэтому foreign key на чужую DB не нужен. Это сохраняет автономность bounded context и позволяет потом заменить sync validation на projection без миграции DB constraints.
+
+## 7. Certification verification and derived skills
+
+```sequence-diagram
+typeface clean
+autoNumber on
+Admin [icon: user] > Gateway [icon: gateway]: Verify certification
+Gateway > Profile [icon: server]: VerifyWorkProfileCertification
+Profile > PostgreSQL [icon: postgresql]: Lock/load certification
+Profile > Profile: validate PENDING + permissions
+Profile > PostgreSQL: mark VERIFIED
+Profile > PostgreSQL: load certification_type_skills
+loop [label: each mapped skill] {
+  Profile > PostgreSQL: create skill grant(source=CERTIFICATION)
+}
+Profile > PostgreSQL: append outbox event
+Profile > Gateway: certification + skill grants
+Profile --> Kafka [icon: kafka]: profile event via outbox relay
+Kafka --> Brigade [icon: server]: update worker-skill projection
+```
+
+
+`work_profile_skill_grants` — важная таблица: она отделяет **факт действующего capability** от документа, который этот capability породил. Благодаря этому проверка skills не обязана каждый раз выполнять сложный join по certifications/type mappings.
+
+## 8. Access-control model
+
+Profile methods получают:
+- actor user ID;
+- actor roles;
+- при необходимости вычисляют actor department.
+
+Типовые правила:
+- пользователь редактирует свой UserProfile;
+- административные роли могут читать/изменять более широкий scope;
+- worker list/read обычно ограничивается department boundary;
+- certification verification — privileged operation;
+- internal methods должны использоваться доверенными service callers.
+
+## 9. Event consistency
+
+Domain mutation + outbox event должны попадать в одну transaction. Kafka consumers используют event ID/inbox semantics, чтобы повторная доставка не создавала duplicate state.
+
+Profile events нужны прежде всего Brigade Service, чтобы не делать synchronous Profile lookup в каждом operational check.
+
+## 10. Failure modes
+
+- Auth/Department unavailable во время write validation → operation должна завершаться dependency error, а не сохранять непроверенную ссылку.
+- Certification File ID является logical reference: удаление/недоступность File Service не должно разрушать профильную DB transaction.
+- Expiration process должен быть idempotent: повторный запуск не создаёт duplicate revoke grants.
+- `processed_events` и outbox требуют retention policy.
+- Изменение department worker-а может конфликтовать с активным brigade membership; это cross-service invariant и требует event/process coordination.
+
+## 11. Why the model is split this way
+
+`UserProfile` не смешан с `WorkProfile`, потому что обычный пользователь системы не обязан быть сотрудником. Это также предотвращает протекание HR/operational fields в consumer-facing profile.
+
+`SkillGrant` отделён от `Certification`, потому что skills могут появляться из нескольких источников и иметь разные сроки действия.
+
+## 12. Related
+
+- [Auth](auth.md)
+- [Department](department.md)
+- [Brigade](brigade.md)
+- [File](file.md)
+- [Kafka architecture](../architecture/kafka-event-architecture.md)
+
 
 ---
 
+## Diagram source files
 
----
+Эти же диаграммы сохранены отдельно в `.eraserdiagram`, чтобы их можно было редактировать как diagram-as-code:
 
-## Related documentation
-
-- [Auth Service](auth.md)
-- [Department Service](department.md)
-- [Brigade Service](brigade.md)
+- [`profile-erd.eraserdiagram`](../diagrams/profile-erd.eraserdiagram)
+- [`profile-sequence-2.eraserdiagram`](../diagrams/profile-sequence-2.eraserdiagram)
+- [`profile-sequence.eraserdiagram`](../diagrams/profile-sequence.eraserdiagram)

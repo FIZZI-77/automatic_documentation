@@ -1,0 +1,53 @@
+entity-relationship-diagram
+notation crows-feet
+typeface clean
+sla_rules [icon: clock, color: blue] {
+  id uuid pk
+  name text
+  department_id uuid
+  category_id uuid
+  priority text
+  response_seconds bigint
+  resolution_seconds bigint
+  warning_percent int
+  active bool
+}
+ticket_slas [icon: timer, color: orange] {
+  id uuid pk
+  ticket_id uuid unique
+  rule_id uuid fk
+  department_id uuid
+  category_id uuid
+  priority text
+  status text
+  response_deadline timestamptz
+  resolution_deadline timestamptz
+  responded_at timestamptz
+  completed_at timestamptz
+  response_breached bool
+  resolution_breached bool
+  version int
+}
+sla_history [icon: history, color: gray] {
+  id uuid pk
+  ticket_sla_id uuid fk
+  ticket_id uuid
+  event_type text
+  details text
+  occurred_at timestamptz
+}
+ticket_event_inbox [icon: inbox, color: purple] {
+  event_id text pk
+  event_type text
+  ticket_id uuid
+  payload jsonb
+}
+outbox_events [icon: send, color: green] {
+  id uuid pk
+  aggregate_id uuid
+  event_type text
+  payload jsonb
+  status text
+}
+sla_rules.id < ticket_slas.rule_id
+ticket_slas.id < sla_history.ticket_sla_id

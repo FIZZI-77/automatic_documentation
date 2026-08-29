@@ -1,0 +1,12 @@
+sequence-diagram
+typeface clean
+autoNumber on
+Kafka [icon: kafka] --> Analytics [icon: bar-chart-3]: domain event
+Analytics > Analytics: normalize dimensions from payload
+Analytics > ClickHouse [icon: clickhouse]: INSERT domain_events(version)
+ClickHouse > Analytics: accepted
+Admin [icon: user] > Gateway [icon: gateway]: analytics query
+Gateway > Analytics: Overview/SLA/Breakdown/Daily
+Analytics > ClickHouse: aggregate SQL with filters
+ClickHouse > Analytics: aggregate rows
+Analytics > Gateway: read model

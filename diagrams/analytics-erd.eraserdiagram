@@ -1,0 +1,22 @@
+entity-relationship-diagram
+notation crows-feet
+typeface clean
+domain_events [icon: bar-chart-3, color: blue] {
+  topic LowCardinality_String
+  event_id String
+  event_type LowCardinality_String
+  entity_id String
+  ticket_id String
+  department_id String
+  category_id String
+  brigade_id String
+  user_id String
+  priority LowCardinality_String
+  status LowCardinality_String
+  latitude Nullable_Float64
+  longitude Nullable_Float64
+  payload String
+  occurred_at DateTime64
+  ingested_at DateTime64
+  version UInt64
+}

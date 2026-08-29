@@ -1,0 +1,33 @@
+entity-relationship-diagram
+notation crows-feet
+typeface clean
+routes [icon: route, color: blue] {
+  id uuid pk
+  ticket_id uuid
+  brigade_id uuid
+  status text
+  origin jsonb
+  destination jsonb
+  waypoints jsonb
+  options jsonb
+  calculation jsonb
+  revision int
+  created_at timestamptz
+  updated_at timestamptz
+}
+outbox_events [icon: send, color: green] {
+  id uuid pk
+  aggregate_id uuid
+  event_type text
+  payload jsonb
+  status text
+  attempts int
+}
+ticket_inbox_events [icon: inbox, color: purple] {
+  event_id uuid pk
+  event_type varchar
+  topic varchar
+  partition_id int
+  message_offset bigint
+  payload jsonb
+}

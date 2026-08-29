@@ -1,0 +1,62 @@
+entity-relationship-diagram
+notation crows-feet
+typeface clean
+notification_preferences [icon: settings, color: blue] {
+  user_id uuid pk
+  in_app_enabled bool
+  push_enabled bool
+  email_enabled bool
+  sms_enabled bool
+  email text
+  phone text
+  updated_at timestamptz
+}
+devices [icon: smartphone, color: purple] {
+  id uuid pk
+  user_id uuid
+  token text unique
+  platform text
+  active bool
+}
+notification_templates [icon: file-text, color: orange] {
+  id uuid pk
+  event_type text
+  channel text
+  subject text
+  body text
+  active bool
+}
+notifications [icon: bell, color: blue] {
+  id uuid pk
+  event_id text
+  user_id uuid
+  event_type text
+  title text
+  body text
+  data jsonb
+  read bool
+  read_at timestamptz
+}
+deliveries [icon: send, color: green] {
+  id uuid pk
+  notification_id uuid fk
+  channel text
+  recipient text
+  status text
+  attempts int
+  next_attempt_at timestamptz
+  last_error text
+}
+event_inbox [icon: inbox, color: gray] {
+  event_id text pk
+  event_type text
+  topic text
+  payload jsonb
+}
+ticket_recipients [icon: users, color: purple] {
+  ticket_id uuid pk
+  user_id uuid
+  department_id uuid
+  brigade_id uuid
+}
+notifications.id < deliveries.notification_id

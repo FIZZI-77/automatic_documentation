@@ -1,0 +1,15 @@
+sequence-diagram
+typeface clean
+autoNumber on
+Client [icon: user] > Gateway [icon: gateway]: POST /dispatch/preview
+Gateway > Dispatch [icon: server]: Preview(ticket_id, skills, limit)
+Dispatch > Ticket [icon: ticket]: GetTicket
+Ticket > Dispatch: NEW ticket + destination
+Dispatch > Brigade [icon: users]: GetAvailableBrigades(department,skills,point)
+Brigade > Dispatch: candidate brigade IDs
+Dispatch > Location [icon: map-pin]: GetCurrentLocations(candidate IDs)
+Location > Dispatch: fresh positions
+Dispatch > Routing [icon: route]: RankCandidates(destination, positions)
+Routing > Dispatch: ranked ETA/distance
+Dispatch > Gateway: candidates
+Gateway > Client: preview

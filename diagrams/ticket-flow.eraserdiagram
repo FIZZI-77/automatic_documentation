@@ -1,0 +1,16 @@
+flow-chart
+typeface clean
+New [label: "NEW", color: blue]
+Assigned [label: "ASSIGNED", color: purple]
+InProgress [label: "IN_PROGRESS", color: orange]
+Done [label: "DONE", color: green]
+Canceled [label: "CANCELED", color: red]
+Archived [label: "ARCHIVED", color: gray]
+New > Assigned: Assign brigade
+Assigned > InProgress: Work started
+InProgress > Done: Complete
+New > Canceled: Cancel
+Assigned > Canceled: Cancel
+InProgress > Canceled: Cancel if policy allows
+Done > Archived: Retention/archive
+Canceled > Archived: Retention/archive
