@@ -1,10 +1,10 @@
-# Redis Architecture
+# Архитектура Redis
 
-> **Источник истины:** ветка `test`, commit `b944502fd1fd72ad91ab7a8f06851d90e7a5c19e`. Документация сверена с текущим кодом и Kubernetes manifests.
+> **Источник истины:** ветка `test`, commit `b944502fd1fd72ad91ab7a8f06851d90e7a5c19e`. Документация сверена с текущим кодом и манифестами Kubernetes.
 
-## Redis Architecture
+## Архитектура Redis
 
-Redis используется для разных operational concerns.
+Redis используется для разных эксплуатационных задач.
 
 ## Gateway Redis
 
@@ -30,7 +30,7 @@ Purpose:
 live Pub/Sub fan-out
 ```
 
-PostgreSQL остаётся durable notification source.
+PostgreSQL остаётся надёжный источник уведомлений.
 
 ## Location Redis HA
 
@@ -43,19 +43,19 @@ Topology:
 ```
 
 Purpose:
-- latest positions;
-- GEO index;
-- sequence state;
-- signal status;
-- live operational state;
-- Redis Stream for lost-signal delivery.
+- последние позиции;
+- GEO-индекс;
+- состояние sequence;
+- состояние сигнала;
+- текущее оперативное состояние;
+- Redis Stream for доставка событий потери сигнала.
 
 ---
 
 
 ---
 
-## Related documentation
+## Связанные разделы
 
 - [Location Service](../services/location.md)
 - [Notification Service](../services/notification.md)

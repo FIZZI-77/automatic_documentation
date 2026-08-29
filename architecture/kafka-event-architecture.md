@@ -1,8 +1,8 @@
-# Kafka & Event-Driven Architecture
+# Kafka и событийная архитектура
 
-> **Источник истины:** ветка `test`, commit `b944502fd1fd72ad91ab7a8f06851d90e7a5c19e`. Документация сверена с текущим кодом и Kubernetes manifests.
+> **Источник истины:** ветка `test`, commit `b944502fd1fd72ad91ab7a8f06851d90e7a5c19e`. Документация сверена с текущим кодом и манифестами Kubernetes.
 
-## Kafka Architecture
+## Архитектура Kafka
 
 Kafka работает в:
 
@@ -50,9 +50,9 @@ dispatch.events.v1
 files.events.v1
 ```
 
-но active producers текущим кодом не подтверждены.
+но active производители текущим кодом не подтверждены.
 
-Retry/DLQ создаются для:
+повторная попытка/DLQ создаются для:
 
 ```text
 profiles.events.v1
@@ -67,7 +67,7 @@ routing.events.v1
 <topic>.dlq
 ```
 
-## Active producers
+## Активные производители
 
 ```text
 Auth
@@ -82,9 +82,9 @@ Report
 Asset
 ```
 
-## Active/configured consumers
+## Активные и настроенные потребители
 
-| Consumer | Topics / source |
+| потребитель | Topics / source |
 |---|---|
 | Brigade | profiles, routing, tickets |
 | Routing | tickets |
@@ -97,7 +97,7 @@ Asset
 
 ---
 
-## Transactional Outbox
+## Транзакционный Outbox
 
 Основной event publication pattern:
 
@@ -132,18 +132,18 @@ Location использует другой durable relay:
 Redis Stream -> Kafka
 ```
 
-для lost-signal events.
+для событие потери сигналаs.
 
-File current implementation Kafka/outbox не использует.
-
----
-
+File Текущая реализация Kafka/outbox не использует.
 
 ---
 
-## Related documentation
 
-- [Service Communication](service-communication.md)
+---
+
+## Связанные разделы
+
+- [Взаимодействие сервисов](service-communication.md)
 - [SLA Service](../services/sla.md)
 - [Notification Service](../services/notification.md)
 - [Analytics Service](../services/analytics.md)

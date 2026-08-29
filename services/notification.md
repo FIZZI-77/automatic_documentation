@@ -1,25 +1,25 @@
-# Notification Service — Detailed Design
+# Notification Service — Подробное устройство
 
-> **Source of truth:** `test` @ `b944502fd1fd72ad91ab7a8f06851d90e7a5c19e`. Страница сверена с текущими models/service/repository/migrations и runtime wiring.
+> **Источник истины:** `test` @ `b944502fd1fd72ad91ab7a8f06851d90e7a5c19e`. Страница сверена с текущими моделями, сервисной логикой, репозиториями данных, миграциями и фактической конфигурацией зависимостей при запуске.
 
 
-## Source layout
+## Структура исходного кода
 
-Основные source-of-truth файлы этого bounded context:
+Основные файлы, определяющие реализацию этого доменного контекста:
 
 ```text
 Notification_Service/
-├── models/                 domain structures, enums, input/result DTO
-├── src/core/service/       business/application logic
-├── src/core/repository/    persistence queries and transactional operations
-├── src/core/handler/       gRPC transport mapping (если выделен отдельной папкой)
-├── src/cmd/server/         bootstrap, dependencies, workers/consumers
+├── models/                 доменные структуры, enum и входные/выходные DTO
+├── src/core/service/       бизнес- и прикладная логика
+├── src/core/repository/    запросы к хранилищу и транзакционные операции
+├── src/core/handler/       преобразование gRPC-транспорта (если выделен отдельной папкой)
+├── src/cmd/server/         инициализация, зависимости, фоновые обработчики/потребители
 └── scheme/                 SQL/ClickHouse migrations
 ```
 
-При расхождении старого README с реализацией приоритет имеют `models`, `src/core/service`, runtime wiring в `src/cmd/server` и `scheme`.
+Если старый README расходится с реализацией, приоритет имеют `models`, `src/core/service`, фактическое подключение зависимостей при запуске в `src/cmd/server` и `scheme`.
 
-## 1. Responsibility
+## 1. Назначение и зона ответственности
 
 Notification Service разделяет два уровня:
 
@@ -30,7 +30,7 @@ Delivery     = как конкретно это доставляется
 
 Это принципиально важно. In-app notification может успешно существовать в PostgreSQL даже если FCM/SMTP временно недоступны.
 
-Source of truth:
+Источник истины:
 
 ```text
 PostgreSQL
@@ -47,7 +47,7 @@ External delivery:
 - SMTP;
 - pluggable SMS adapter.
 
-## 2. Architecture
+## 2. Архитектура
 
 ```text
 Kafka domain events
@@ -67,7 +67,7 @@ PostgreSQL durable notification
         +--> Delivery queue --> FCM / SMTP / SMS
 ```
 
-## 3. Database model
+## 3. Модель данных
 
 ```entity-relationship-diagram
 notation crows-feet
@@ -155,15 +155,15 @@ Per-user channel preferences и delivery addresses.
 
 | Поле | Тип | Ограничения / default | Зачем нужно |
 | --- | --- | --- | --- |
-| `id` | `UUID` | PK, gen_random_uuid() | Primary key сущности. |
+| `id` | `UUID` | PK, gen_random_uuid() | Первичный ключ сущности. |
 | `user_id` | `UUID` | NOT NULL | Логический/локальный идентификатор пользователя; если FK не объявлен, владелец пользователя находится в Auth Service. |
 | `token` | `TEXT` | NOT NULL, UNIQUE | FCM/device registration token. |
 | `platform` | `TEXT` | CHECK | `android\|ios\|web`. |
 | `active` | `BOOL` | default true | Invalid/removed token деактивируется, а не обязательно удаляется. |
-| `created_at` | `TIMESTAMPTZ` | default now() | Время создания записи; используется для аудита, сортировки и retention/query patterns. |
+| `created_at` | `TIMESTAMPTZ` | default now() | Время создания записи; используется для аудита, сортировки и политик хранения и типовых запросов. |
 | `updated_at` | `TIMESTAMPTZ` | default now() | Время последнего изменения записи. |
 
-**Индексы и query patterns**
+**Индексы и типовые запросы**
 
 - Partial `devices_user_idx(user_id) WHERE active` — fan-out по active devices.
 
@@ -173,16 +173,16 @@ Event type + channel template.
 
 | Поле | Тип | Ограничения / default | Зачем нужно |
 | --- | --- | --- | --- |
-| `id` | `UUID` | PK | Primary key сущности. |
+| `id` | `UUID` | PK | Первичный ключ сущности. |
 | `event_type` | `TEXT` | NOT NULL | Domain event semantic key, например `sla.RESPONSE_WARNING`. |
 | `channel` | `TEXT` | CHECK | `IN_APP\|PUSH\|EMAIL\|SMS`. |
 | `subject` | `TEXT` | default `''` | Заголовок; email/push may use it. |
 | `body` | `TEXT` | NOT NULL | Template text с placeholders. |
 | `active` | `BOOL` | default true | Булевый флаг состояния/поведения. |
-| `created_at` | `TIMESTAMPTZ` | default now() | Время создания записи; используется для аудита, сортировки и retention/query patterns. |
+| `created_at` | `TIMESTAMPTZ` | default now() | Время создания записи; используется для аудита, сортировки и политик хранения и типовых запросов. |
 | `updated_at` | `TIMESTAMPTZ` | default now() | Время последнего изменения записи. |
 
-**Индексы и query patterns**
+**Индексы и типовые запросы**
 
 - UNIQUE `(event_type,channel)` — одна active row/version slot на channel type.
 
@@ -192,11 +192,11 @@ Migration seed содержит templates SLA warning/breach и ticket assigned/
 
 ### `notifications`
 
-Durable user-facing notification. Это source of truth для unread/history.
+Durable user-facing notification. Это Источник истины для unread/history.
 
 | Поле | Тип | Ограничения / default | Зачем нужно |
 | --- | --- | --- | --- |
-| `id` | `UUID` | PK | Primary key сущности. |
+| `id` | `UUID` | PK | Первичный ключ сущности. |
 | `event_id` | `TEXT` | NOT NULL | Source domain event. |
 | `user_id` | `UUID` | NOT NULL | Recipient. |
 | `event_type` | `TEXT` | NOT NULL | Тип доменного/интеграционного события. |
@@ -204,12 +204,12 @@ Durable user-facing notification. Это source of truth для unread/history.
 | `body` | `TEXT` | NOT NULL |  |
 | `data` | `JSONB` | default `{}` | Нечувствительные structured identifiers для navigation/actions. |
 | `read` | `BOOL` | default false | Булевый флаг состояния/поведения. |
-| `read_at` | `TIMESTAMPTZ` | NULL | Timestamp доменного события/изменения состояния. |
-| `created_at` | `TIMESTAMPTZ` | default now() | Время создания записи; используется для аудита, сортировки и retention/query patterns. |
+| `read_at` | `TIMESTAMPTZ` | NULL | Метка времени доменного события или изменения состояния. |
+| `created_at` | `TIMESTAMPTZ` | default now() | Время создания записи; используется для аудита, сортировки и политик хранения и типовых запросов. |
 
-**Индексы и query patterns**
+**Индексы и типовые запросы**
 
-- UNIQUE `(event_id,user_id)` — повтор Kafka event не создаёт второй in-app notification.
+- UNIQUE `(event_id,user_id)` — повтор событие Kafka не создаёт второй in-app notification.
 - `(user_id,created_at DESC)` — inbox timeline.
 
 ### `deliveries`
@@ -218,23 +218,23 @@ Durable user-facing notification. Это source of truth для unread/history.
 
 | Поле | Тип | Ограничения / default | Зачем нужно |
 | --- | --- | --- | --- |
-| `id` | `UUID` | PK | Primary key сущности. |
-| `notification_id` | `UUID` | FK → notifications | Один durable notification может иметь несколько deliveries. |
+| `id` | `UUID` | PK | Первичный ключ сущности. |
+| `notification_id` | `UUID` | FK → notifications | Один Надёжно сохраняемые уведомления может иметь несколько deliveries. |
 | `channel` | `TEXT` | NOT NULL | PUSH/EMAIL/SMS/и т.д. |
 | `recipient` | `TEXT` | NOT NULL | Email, phone, push token или internal recipient key. |
-| `status` | `TEXT` | default PENDING | Worker lifecycle; code supports retry/dead semantics. |
+| `status` | `TEXT` | default PENDING | фоновый обработчик жизненный цикл; code supports повторная попытка/dead semantics. |
 | `provider_id` | `TEXT` | NULL | External provider message ID. |
-| `attempts` | `INT` | default 0 | Количество попыток обработки/доставки; используется retry/backoff логикой. |
-| `next_attempt_at` | `TIMESTAMPTZ` | default now() | Не раньше какого момента worker может повторить обработку. |
-| `last_error` | `TEXT` | NULL | Последняя техническая ошибка; нужна для диагностики и retry policy. |
+| `attempts` | `INT` | default 0 | Количество попыток обработки/доставки; используется повторных попыток с задержкой логикой. |
+| `next_attempt_at` | `TIMESTAMPTZ` | default now() | Не раньше какого момента фоновый обработчик может повторить обработку. |
+| `last_error` | `TEXT` | NULL | Последняя техническая ошибка; нужна для диагностики и политики повторных попыток. |
 | `locked_at` | `TIMESTAMPTZ` | NULL | Claim coordination. |
-| `created_at` | `TIMESTAMPTZ` | default now() | Время создания записи; используется для аудита, сортировки и retention/query patterns. |
+| `created_at` | `TIMESTAMPTZ` | default now() | Время создания записи; используется для аудита, сортировки и политик хранения и типовых запросов. |
 | `updated_at` | `TIMESTAMPTZ` | default now() | Время последнего изменения записи. |
 
-**Индексы и query patterns**
+**Индексы и типовые запросы**
 
 - UNIQUE `(notification_id,channel,recipient)` — channel-recipient idempotency.
-- `deliveries_work_idx(status,next_attempt_at)` — worker queue.
+- `deliveries_work_idx(status,next_attempt_at)` — фоновый обработчик queue.
 
 ### `event_inbox`
 
@@ -245,12 +245,12 @@ Kafka dedup table.
 | `event_id` | `TEXT` | PK | Уникальный идентификатор события для дедупликации и идемпотентной обработки. |
 | `event_type` | `TEXT` | NOT NULL | Тип доменного/интеграционного события. |
 | `topic` | `TEXT` | NOT NULL | Kafka topic-источник или назначение события. |
-| `payload` | `JSONB` | NOT NULL | Сериализованное тело события; JSONB позволяет сохранять event contract без жёсткой табличной схемы. |
-| `processed_at` | `TIMESTAMPTZ` | default now() | Время, когда consumer закончил обработку события. |
+| `payload` | `JSONB` | NOT NULL | Сериализованное тело события; JSONB позволяет сохранять контракт события без жёсткой табличной схемы. |
+| `processed_at` | `TIMESTAMPTZ` | default now() | Время, когда потребитель закончил обработку события. |
 
 ### `ticket_recipients`
 
-Локальная projection routing ticket-related events to recipients.
+Локальная проекция routing ticket-related events to recipients.
 
 | Поле | Тип | Ограничения / default | Зачем нужно |
 | --- | --- | --- | --- |
@@ -262,24 +262,24 @@ Kafka dedup table.
 
 **Замечания**
 
-Это projection, а не source of truth Ticket. Она нужна Notification, чтобы не вызывать Ticket/Profile/Brigade синхронно на каждый incoming event.
+Это проекция, а не Источник истины Ticket. Она нужна Notification, чтобы не вызывать Ticket/Profile/Brigade синхронно на каждый incoming event.
 
 
-## 4. Service methods
+## 4. Методы сервиса
 
 | Метод | Назначение |
 | --- | --- |
-| `Consume` | Дедуплицирует domain event, обновляет projections, создаёт durable notification/deliveries. |
+| `Consume` | Дедуплицирует domain event, обновляет проекции, создаёт Надёжно сохраняемые уведомления/deliveries. |
 | `List` | Возвращает user inbox, total/unread counts. |
 | `MarkRead` | Read state одной notification. |
 | `MarkAllRead` | Массово помечает inbox прочитанным. |
 | `GetPreferences` / `SavePreferences` | User channel preferences. |
-| `RegisterDevice` / `DeleteDevice` | Push endpoint lifecycle. |
+| `RegisterDevice` / `DeleteDevice` | Push endpoint жизненный цикл. |
 | `UpsertTemplate` / `ListTemplates` | Административное управление templates. |
 | `ListDeliveries` | Диагностика physical channel deliveries. |
 
 
-## 5. Event ingestion
+## 5. Приём событий
 
 ```sequence-diagram
 typeface clean
@@ -302,9 +302,9 @@ Gateway > Browser [icon: monitor]: WebSocket push
 - `event_inbox.event_id`;
 - `notifications UNIQUE(event_id,user_id)`.
 
-Это полезно, потому что event может приводить к нескольким recipients, но один recipient не должен получить duplicate durable notification.
+Это полезно, потому что event может приводить к нескольким recipients, но один recipient не должен получить duplicate Надёжно сохраняемые уведомления.
 
-## 6. Delivery worker
+## 6. Фоновый обработчик доставки
 
 ```sequence-diagram
 typeface clean
@@ -338,7 +338,7 @@ README фиксирует:
 
 Это означает, что domain event processing не должен блокироваться ожиданием внешнего provider.
 
-## 7. WebSocket semantics
+## 7. Семантика WebSocket
 
 Gateway endpoint:
 
@@ -358,33 +358,33 @@ POST /notifications/list
 
 и восстанавливать missed messages из PostgreSQL.
 
-## 8. Data minimization
+## 8. Минимизация данных
 
-Push data должны содержать только non-sensitive identifiers, например `ticket_id`. Full personal/domain data не следует отправлять в FCM payload:
+Push data должны содержать только non-sensitive identifiers, например `ticket_id`. Full personal/доменные данные не следует отправлять в FCM payload:
 - provider является внешней стороной;
 - lock-screen notification может быть видна третьим лицам;
 - push payload может логироваться SDK/provider-ом.
 
-## 9. Topic subscriptions
+## 9. Подписки на topics
 
 Configuration содержит multiple domain topics, включая tickets/SLA/dispatch/departments/brigades/locations/routing/files/reports.
 
-Но topic presence не означает, что producer уже существует. На текущем code:
-- Dispatch producer не подтверждён;
+Но topic presence не означает, что производитель уже существует. На текущем code:
+- Dispatch производитель не подтверждён;
 - File Service Kafka не использует.
 
 Notification должен gracefully tolerate отсутствие events из пока неактивных integrations.
 
-## 10. Recipient projection
+## 10. Проекция получателей
 
 `ticket_recipients` уменьшает synchronous coupling. Notification может определить, кого уведомить, на основе событий и локального snapshot, не вызывая Ticket/Brigade/Profile во время каждого Consume.
 
-Это делает consumer path:
+Это делает потребитель path:
 - быстрее;
 - устойчивее к partial outages;
 - replayable.
 
-## 11. Preferences semantics
+## 11. Семантика пользовательских настроек
 
 Preferences определяют delivery channels, но не обязательно удаляют саму business notification. Правильная модель:
 - in-app source может быть сохранён;
@@ -392,7 +392,7 @@ Preferences определяют delivery channels, но не обязатель
 
 Для critical system notifications policy может отдельно определять channels, которые нельзя полностью отключить.
 
-## 12. Failure modes
+## 12. Сценарии отказов
 
 **Redis down**  
 Durable PostgreSQL notification создаётся, live WebSocket fan-out временно теряется; client восстановится через List.
@@ -401,25 +401,25 @@ Durable PostgreSQL notification создаётся, live WebSocket fan-out вр�
 Delivery остаётся retryable; core consume не должен откатывать notification.
 
 **Invalid device token**  
-Deactivate device, не retry бесконечно.
+Deactivate device, не повторная попытка бесконечно.
 
 **Duplicate Kafka message**  
 Inbox/unique constraint → no duplicate notification.
 
 **Template malformed/missing**  
-Нужен controlled fallback или DEAD/error state, а не panic consumer group.
+Нужен controlled fallback или DEAD/error state, а не panic потребитель group.
 
-## 13. Related
+## 13. Связанные разделы
 
 - [SLA](sla.md)
 - [Ticket](ticket.md)
-- [Redis architecture](../data-platform/redis.md)
+- [Архитектура Redis](../data-platform/redis.md)
 - [Kafka architecture](../architecture/kafka-event-architecture.md)
 
 
 ---
 
-## Diagram source files
+## Исходники диаграмм
 
 Эти же диаграммы сохранены отдельно в `.eraserdiagram`, чтобы их можно было редактировать как diagram-as-code:
 

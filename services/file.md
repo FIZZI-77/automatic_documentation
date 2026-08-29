@@ -1,27 +1,27 @@
-# File Service — Detailed Design
+# File Service — Подробное устройство
 
-> **Source of truth:** `test` @ `b944502fd1fd72ad91ab7a8f06851d90e7a5c19e`. Страница сверена с текущими models/service/repository/migrations и runtime wiring.
+> **Источник истины:** `test` @ `b944502fd1fd72ad91ab7a8f06851d90e7a5c19e`. Страница сверена с текущими моделями, сервисной логикой, репозиториями данных, миграциями и фактической конфигурацией зависимостей при запуске.
 
 
-## Source layout
+## Структура исходного кода
 
-Основные source-of-truth файлы этого bounded context:
+Основные файлы, определяющие реализацию этого доменного контекста:
 
 ```text
 File_Service/
-├── models/                 domain structures, enums, input/result DTO
-├── src/core/service/       business/application logic
-├── src/core/repository/    persistence queries and transactional operations
-├── src/core/handler/       gRPC transport mapping (если выделен отдельной папкой)
-├── src/cmd/server/         bootstrap, dependencies, workers/consumers
+├── models/                 доменные структуры, enum и входные/выходные DTO
+├── src/core/service/       бизнес- и прикладная логика
+├── src/core/repository/    запросы к хранилищу и транзакционные операции
+├── src/core/handler/       преобразование gRPC-транспорта (если выделен отдельной папкой)
+├── src/cmd/server/         инициализация, зависимости, фоновые обработчики/потребители
 └── scheme/                 SQL/ClickHouse migrations
 ```
 
-При расхождении старого README с реализацией приоритет имеют `models`, `src/core/service`, runtime wiring в `src/cmd/server` и `scheme`.
+Если старый README расходится с реализацией, приоритет имеют `models`, `src/core/service`, фактическое подключение зависимостей при запуске в `src/cmd/server` и `scheme`.
 
-## 1. Responsibility
+## 1. Назначение и зона ответственности
 
-File Service — единственный владелец **file metadata и object-storage lifecycle**. Он специально отделяет metadata plane от binary data plane.
+File Service — единственный владелец **file metadata и object-Хранилище жизненный цикл**. Он специально отделяет metadata plane от binary data plane.
 
 ```text
 gRPC/REST path        carries metadata only
@@ -30,7 +30,7 @@ Object storage path  carries actual bytes
 
 Это важно для больших файлов: API Gateway и Go gRPC services не становятся bandwidth proxy.
 
-## 2. Runtime architecture
+## 2. Архитектура выполнения
 
 ```text
 Client
@@ -47,9 +47,9 @@ Client ------------------------> MinIO/S3
               direct PUT/GET binary
 ```
 
-Current local object storage — MinIO. Adapter концептуально S3-compatible.
+Current local object Хранилище — MinIO. Adapter концептуально S3-compatible.
 
-## 3. Domain state machine
+## 3. Доменная машина состояний
 
 ```text
 PENDING_UPLOAD
@@ -69,7 +69,7 @@ Any suspicious/invalid object may become QUARANTINED
 
 `resource_type/resource_id` появляются только после Link.
 
-## 4. Database model
+## 4. Модель данных
 
 ```entity-relationship-diagram
 notation crows-feet
@@ -94,11 +94,11 @@ files [icon: file, color: blue] {
 
 ### `files`
 
-Метаданные бинарного объекта. Сами bytes живут в S3-compatible storage.
+Метаданные бинарного объекта. Сами bytes живут в S3-compatible Хранилище.
 
 | Поле | Тип | Ограничения / default | Зачем нужно |
 | --- | --- | --- | --- |
-| `id` | `UUID` | PK | File identity, возвращаемая другим bounded contexts как logical reference. |
+| `id` | `UUID` | PK | File identity, возвращаемая другим доменные контексты как Логическая ссылка. |
 | `owner_user_id` | `UUID` | NOT NULL | User, создавший/владеющий объектом. |
 | `resource_type` | `VARCHAR(64)` | NULL; paired with resource_id | Тип domain resource после LinkFile, например ticket/report/profile certification. |
 | `resource_id` | `UUID` | NULL; paired with resource_type | ID domain resource. CHECK требует, чтобы type/id были одновременно null или non-null. |
@@ -108,20 +108,20 @@ files [icon: file, color: blue] {
 | `checksum` | `VARCHAR(128)` | NOT NULL | Integrity fingerprint supplied/validated by flow. |
 | `object_key` | `VARCHAR(512)` | NOT NULL, UNIQUE | Internal S3 key; намеренно скрыт из public model. |
 | `status` | `VARCHAR(32)` | default PENDING_UPLOAD, CHECK | `PENDING_UPLOAD\|UPLOADED\|LINKED\|DELETED\|QUARANTINED`. |
-| `created_at` | `TIMESTAMPTZ` | default now() | Время создания записи; используется для аудита, сортировки и retention/query patterns. |
+| `created_at` | `TIMESTAMPTZ` | default now() | Время создания записи; используется для аудита, сортировки и политик хранения и типовых запросов. |
 | `updated_at` | `TIMESTAMPTZ` | default now() | Время последнего изменения записи. |
-| `deleted_at` | `TIMESTAMPTZ` | NULL | Soft-delete timestamp. |
+| `deleted_at` | `TIMESTAMPTZ` | NULL | логическое удаление timestamp. |
 
-**Индексы и query patterns**
+**Индексы и типовые запросы**
 
 - `files_owner_idx(owner_user_id,created_at DESC) WHERE status<>DELETED` — личные файлы.
 - `files_resource_idx(resource_type,resource_id,created_at) WHERE status=LINKED` — files конкретного domain resource.
 - `object_key UNIQUE` — один metadata record на S3 object key.
 
 
-## 5. Go domain model
+## 5. Go Доменная модель
 
-`models.File` почти повторяет metadata row, но `ObjectKey` имеет JSON `"-"` и не должен уходить наружу. Это правильная security boundary: caller получает stable file ID, а internal S3 naming остаётся implementation detail.
+`models.File` почти повторяет metadata row, но `ObjectKey` имеет JSON `"-"` и не должен уходить наружу. Это правильная Граница безопасности: caller получает stable file ID, а internal S3 naming остаётся implementation detail.
 
 `CreateInput` содержит:
 - `OwnerUserID`;
@@ -137,19 +137,19 @@ files [icon: file, color: blue] {
 - temporary URL;
 - URL expiration time.
 
-## 6. Service methods
+## 6. Методы сервиса
 
-| Метод | Назначение | Storage side effect |
+| Метод | Назначение | Хранилище side effect |
 | --- | --- | --- |
 | `Create` / CreateUpload | Создаёт metadata и presigned upload URL. | PostgreSQL INSERT + S3 presign; bytes ещё не загружены. |
 | `Confirm` | Проверяет, что object реально появился и соответствует ожидаемым ограничениям. | S3 HEAD/stat + status `UPLOADED`. |
 | `Link` | Привязывает uploaded file к domain resource. | `resource_type/resource_id`, status `LINKED`. |
 | `Download` | Авторизует и выдаёт presigned GET. | No binary proxy через gRPC. |
-| `Delete` | Soft-delete metadata и удаление/cleanup объекта согласно adapter policy. | status `DELETED`, object cleanup. |
-| `List` | Список linked files resource-а с ownership check. | PostgreSQL read. |
+| `Delete` | логическое удаление metadata и удаление/cleanup объекта согласно adapter policy. | status `DELETED`, object cleanup. |
+| `List` | Список linked files resource-а с владение данными check. | PostgreSQL read. |
 
 
-## 7. Upload flow
+## 7. Процесс загрузки
 
 ```sequence-diagram
 typeface clean
@@ -177,7 +177,7 @@ FileService > Gateway: confirmed file
 - cleanup abandoned uploads;
 - не доверять произвольному client path.
 
-## 8. Download flow
+## 8. Процесс скачивания
 
 ```sequence-diagram
 typeface clean
@@ -193,9 +193,9 @@ Client > MinIO: GET object directly
 ```
 
 
-Presigned URL имеет короткий TTL. После его выдачи bytes идут напрямую из object storage, поэтому File Service не держит stream connection на весь download.
+Presigned URL имеет короткий TTL. После его выдачи bytes идут напрямую из object Хранилище, поэтому File Service не держит stream connection на весь download.
 
-## 9. Validation and limits
+## 9. Валидация и ограничения
 
 README фиксирует максимальный размер:
 
@@ -213,7 +213,7 @@ README фиксирует максимальный размер:
 
 Такая allow-list значительно безопаснее «принимаем любой MIME».
 
-## 10. Linking semantics
+## 10. Семантика привязки файлов
 
 `resource_type/resource_id` — logical cross-service reference. File Service не делает FK к Ticket/Profile/Report DB.
 
@@ -223,9 +223,9 @@ README фиксирует максимальный размер:
 - work-profile certification;
 - generated report.
 
-Domain service сам отвечает за то, имеет ли actor право связать file с resource.
+доменный сервис сам отвечает за то, имеет ли actor право связать file с resource.
 
-## 11. Kafka status
+## 11. Использование Kafka
 
 Current File README прямо говорит:
 
@@ -233,11 +233,11 @@ Current File README прямо говорит:
 File Service does not use Kafka or outbox
 ```
 
-Поэтому `files.events.v1`, встречающийся в Notification integration configuration, не должен трактоваться как текущий active File producer.
+Поэтому `files.events.v1`, встречающийся в Notification integration configuration, не должен трактоваться как текущий active File производитель.
 
 Если позже потребуется asynchronous file-scanning/virus-check workflow, event model надо добавить явно, а не предполагать по имени topic.
 
-## 12. Security considerations
+## 12. Требования безопасности
 
 - Не выдавать `object_key` client-у.
 - Presigned URLs должны иметь короткий TTL.
@@ -245,9 +245,9 @@ File Service does not use Kafka or outbox
 - MIME из client request нельзя считать единственным источником истины.
 - Checksum помогает detect corrupted/wrong object.
 - `QUARANTINED` можно использовать для anti-malware pipeline.
-- S3 credentials доступны только service/platform, не browser.
+- S3 учётные данные доступны только service/platform, не browser.
 
-## 13. Failure scenarios
+## 13. Сценарии отказов
 
 **Metadata создана, PUT не состоялся**  
 Остаётся `PENDING_UPLOAD`; нужен periodic cleanup по age.
@@ -256,7 +256,7 @@ File Service does not use Kafka or outbox
 Object существует, metadata всё ещё pending; reconciliation может HEAD object и cleanup/confirm policy.
 
 **DB commit succeeded, object delete failed**  
-Soft delete state позволяет retry object cleanup.
+логическое удаление state позволяет повторная попытка object cleanup.
 
 **MinIO unavailable**  
 Metadata read может работать, но presign/upload/download path unavailable.
@@ -266,12 +266,12 @@ Metadata read может работать, но presign/upload/download path una
 - [Report Service](report.md)
 - [Profile Service](profile.md)
 - [Ticket Service](ticket.md)
-- [MinIO & Object Storage](../data-platform/minio.md)
+- [MinIO и объектное хранилище](../data-platform/minio.md)
 
 
 ---
 
-## Diagram source files
+## Исходники диаграмм
 
 Эти же диаграммы сохранены отдельно в `.eraserdiagram`, чтобы их можно было редактировать как diagram-as-code:
 

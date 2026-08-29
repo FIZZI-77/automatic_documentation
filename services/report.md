@@ -1,27 +1,27 @@
-# Report Service — Detailed Design
+# Report Service — Подробное устройство
 
-> **Source of truth:** `test` @ `b944502fd1fd72ad91ab7a8f06851d90e7a5c19e`. Страница сверена с текущими models/service/repository/migrations и runtime wiring.
+> **Источник истины:** `test` @ `b944502fd1fd72ad91ab7a8f06851d90e7a5c19e`. Страница сверена с текущими моделями, сервисной логикой, репозиториями данных, миграциями и фактической конфигурацией зависимостей при запуске.
 
 
-## Source layout
+## Структура исходного кода
 
-Основные source-of-truth файлы этого bounded context:
+Основные файлы, определяющие реализацию этого доменного контекста:
 
 ```text
 Report_Service/
-├── models/                 domain structures, enums, input/result DTO
-├── src/core/service/       business/application logic
-├── src/core/repository/    persistence queries and transactional operations
-├── src/core/handler/       gRPC transport mapping (если выделен отдельной папкой)
-├── src/cmd/server/         bootstrap, dependencies, workers/consumers
+├── models/                 доменные структуры, enum и входные/выходные DTO
+├── src/core/service/       бизнес- и прикладная логика
+├── src/core/repository/    запросы к хранилищу и транзакционные операции
+├── src/core/handler/       преобразование gRPC-транспорта (если выделен отдельной папкой)
+├── src/cmd/server/         инициализация, зависимости, фоновые обработчики/потребители
 └── scheme/                 SQL/ClickHouse migrations
 ```
 
-При расхождении старого README с реализацией приоритет имеют `models`, `src/core/service`, runtime wiring в `src/cmd/server` и `scheme`.
+Если старый README расходится с реализацией, приоритет имеют `models`, `src/core/service`, фактическое подключение зависимостей при запуске в `src/cmd/server` и `scheme`.
 
-## 1. Responsibility
+## 1. Назначение и зона ответственности
 
-Report Service — asynchronous document-generation bounded context.
+Report Service — asynchronous document-generation доменный контекст.
 
 Он не должен сам делать тяжёлые joins по operational PostgreSQL. Источник analytical datasets:
 
@@ -37,13 +37,13 @@ File Service -> MinIO/S3
 
 Report хранит только job state и logical `file_id`.
 
-## 2. Why asynchronous jobs
+## 2. Зачем нужны асинхронные задачи
 
 PDF/XLSX generation может:
 - читать большой dataset;
 - занимать секунды/минуты;
 - временно падать из-за Analytics/File;
-- требовать retry.
+- требовать повторная попытка.
 
 Поэтому HTTP request не ждёт весь pipeline:
 
@@ -53,7 +53,7 @@ Create -> PENDING -> worker -> COMPLETED/FAILED
 
 Client polling/List/Get получает status.
 
-## 3. Report types and formats
+## 3. Типы и форматы отчётов
 
 Types:
 
@@ -78,7 +78,7 @@ Filters snapshot:
 - category;
 - priority.
 
-## 4. Database model
+## 4. Модель данных
 
 ```entity-relationship-diagram
 notation crows-feet
@@ -117,9 +117,9 @@ outbox_events [icon: send, color: green] {
 
 | Поле | Тип | Ограничения / default | Зачем нужно |
 | --- | --- | --- | --- |
-| `id` | `UUID` | PK, gen_random_uuid() | Primary key сущности. |
+| `id` | `UUID` | PK, gen_random_uuid() | Первичный ключ сущности. |
 | `requested_by` | `UUID` | NOT NULL | User, инициировавший report. |
-| `actor_roles` | `TEXT[]` | default `{}` | Snapshot roles для authorization/filter semantics worker-а. |
+| `actor_roles` | `TEXT[]` | default `{}` | Snapshot roles для authorization/filter semantics фоновый обработчик-а. |
 | `name` | `VARCHAR(160)` | NOT NULL | Название output document. |
 | `type` | `VARCHAR(32)` | CHECK | `TICKET_OVERVIEW\|SLA_SUMMARY\|TICKET_BREAKDOWN\|DAILY_TICKETS`. |
 | `format` | `VARCHAR(8)` | CHECK | `PDF\|XLSX\|CSV`. |
@@ -127,40 +127,40 @@ outbox_events [icon: send, color: green] {
 | `filter` | `JSONB` | default `{}` | Serialized analytics filter snapshot. |
 | `file_id` | `UUID` | NULL | Logical File Service ID generated artifact. |
 | `error` | `TEXT` | NULL | Последняя generation error. |
-| `attempts` | `INTEGER` | default 0 | Retry count. |
-| `created_at` | `TIMESTAMPTZ` | default now() | Время создания записи; используется для аудита, сортировки и retention/query patterns. |
+| `attempts` | `INTEGER` | default 0 | повторная попытка count. |
+| `created_at` | `TIMESTAMPTZ` | default now() | Время создания записи; используется для аудита, сортировки и политик хранения и типовых запросов. |
 | `updated_at` | `TIMESTAMPTZ` | default now() | Время последнего изменения записи. |
 | `completed_at` | `TIMESTAMPTZ` | NULL | Когда artifact готов. |
 
-**Индексы и query patterns**
+**Индексы и типовые запросы**
 
 - `(requested_by,created_at DESC)` — user report history.
-- Partial `reports_pending_idx(created_at) WHERE status=PENDING` — worker queue.
+- Partial `reports_pending_idx(created_at) WHERE status=PENDING` — фоновый обработчик queue.
 
 ### `outbox_events`
 
-Report completion/lifecycle events для Kafka.
+Report completion/жизненный цикл events для Kafka.
 
 | Поле | Тип | Ограничения / default | Зачем нужно |
 | --- | --- | --- | --- |
-| `id` | `UUID` | PK | Primary key сущности. |
+| `id` | `UUID` | PK | Первичный ключ сущности. |
 | `aggregate_id` | `UUID` | NOT NULL | Report ID. |
 | `event_type` | `TEXT` | NOT NULL | Тип доменного/интеграционного события. |
-| `payload` | `JSONB` | NOT NULL | Сериализованное тело события; JSONB позволяет сохранять event contract без жёсткой табличной схемы. |
-| `status` | `TEXT` | default PENDING | Текущее состояние сущности/процесса; допустимые значения ограничиваются доменной state machine. |
-| `attempts` | `INTEGER` | default 0 | Количество попыток обработки/доставки; используется retry/backoff логикой. |
-| `next_attempt_at` | `TIMESTAMPTZ` | default now() | Не раньше какого момента worker может повторить обработку. |
-| `locked_at` | `TIMESTAMPTZ` | NULL | Время захвата записи worker-ом; помогает координировать конкурентных consumers/workers. |
+| `payload` | `JSONB` | NOT NULL | Сериализованное тело события; JSONB позволяет сохранять контракт события без жёсткой табличной схемы. |
+| `status` | `TEXT` | default PENDING | Текущее состояние сущности/процесса; допустимые значения ограничиваются доменной машиной состояний. |
+| `attempts` | `INTEGER` | default 0 | Количество попыток обработки/доставки; используется повторных попыток с задержкой логикой. |
+| `next_attempt_at` | `TIMESTAMPTZ` | default now() | Не раньше какого момента фоновый обработчик может повторить обработку. |
+| `locked_at` | `TIMESTAMPTZ` | NULL | Время захвата записи фоновый обработчик-ом; помогает координировать конкурентных потребители/фоновые обработчики. |
 | `sent_at` | `TIMESTAMPTZ` | NULL | Время успешной публикации/доставки. |
-| `last_error` | `TEXT` | NULL | Последняя техническая ошибка; нужна для диагностики и retry policy. |
-| `created_at` | `TIMESTAMPTZ` | default now() | Время создания записи; используется для аудита, сортировки и retention/query patterns. |
+| `last_error` | `TEXT` | NULL | Последняя техническая ошибка; нужна для диагностики и политики повторных попыток. |
+| `created_at` | `TIMESTAMPTZ` | default now() | Время создания записи; используется для аудита, сортировки и политик хранения и типовых запросов. |
 
-**Индексы и query patterns**
+**Индексы и типовые запросы**
 
 - Partial pending index `(next_attempt_at,created_at) WHERE status IN(PENDING,FAILED)`.
 
 
-## 5. Service methods
+## 5. Методы сервиса
 
 | Метод | Назначение | Side effects |
 | --- | --- | --- |
@@ -170,10 +170,10 @@ Report completion/lifecycle events для Kafka.
 | `Cancel` | Отменяет допустимый pending job. | State transition CANCELED. |
 | `Retry` | Возвращает failed job в retryable state. | State reset/attempt workflow. |
 | `Download` | Проверяет COMPLETED/file_id и просит File Service presigned URL. | Report → File. |
-| `ProcessNext` | Worker: claim → Analytics → generate → File upload → complete. | SKIP LOCKED + cross-service workflow. |
+| `ProcessNext` | фоновый обработчик: claim → Analytics → generate → File upload → complete. | SKIP LOCKED + cross-service workflow. |
 
 
-## 6. Generic report generation
+## 6. Формирование обычного отчёта
 
 ```sequence-diagram
 typeface clean
@@ -196,17 +196,17 @@ Worker --> Kafka [icon: kafka]: reports.events.v1
 ```
 
 
-Worker `Claim` использует `FOR UPDATE SKIP LOCKED`. Несколько replicas могут одновременно обрабатывать queue без двойного claim одной job.
+фоновый обработчик `Claim` использует `FOR UPDATE SKIP LOCKED`. Несколько replicas могут одновременно обрабатывать queue без двойного claim одной job.
 
-## 7. Authorization snapshot
+## 7. Снимок прав доступа
 
 `actor_roles` сохраняются вместе с job.
 
-Причина: worker выполняется позже, когда исходный HTTP request уже закончился. Чтобы dataset generation не потерял security context, job содержит snapshot authorization context.
+Причина: фоновый обработчик выполняется позже, когда исходный HTTP request уже закончился. Чтобы dataset generation не потерял security context, job содержит snapshot authorization context.
 
 Для высокорисковых environments можно дополнительно revalidate current permissions перед processing/download, потому что роли могли быть отозваны после Create.
 
-## 8. File separation
+## 8. Отделение файлового хранения
 
 Generator возвращает `Artifact`:
 - name;
@@ -218,9 +218,9 @@ Generator возвращает `Artifact`:
 Это сохраняет:
 - маленькую OLTP database;
 - unified authorization/download;
-- object-storage lifecycle.
+- object-Хранилище жизненный цикл.
 
-## 9. Completion report snapshot
+## 9. Снимок итогового отчёта
 
 Помимо generic analytics reports, model содержит `CompletionReport`: immutable snapshot завершённого ticket.
 
@@ -239,9 +239,9 @@ Ticket > TicketDB [icon: postgresql]: set completion_file_id/status
 
 
 Комментарии в коде специально говорят, что names разрешаются Gateway **до** передачи snapshot в Report. Это означает:
-- final PDF воспроизводим;
+- Итоговый расчёт PDF воспроизводим;
 - последующее изменение Profile/Brigade name не перепишет исторический акт;
-- Report не должен синхронно собирать mutable domain data спустя время.
+- Report не должен синхронно собирать mutable доменные данные спустя время.
 
 Это сильный design choice для документов юридического/операционного характера.
 
@@ -259,9 +259,9 @@ reports.events.v1
 
 Ticket consumes reports events для completion workflow.
 
-Generic report job и Ticket completion report — связанные, но разные use cases; event type должен позволять consumer-у различать их.
+Generic report job и Ticket completion report — связанные, но разные Сценарии использования; event type должен позволять потребитель-у различать их.
 
-## 11. Job state
+## 11. Состояние задачи
 
 ```text
 PENDING -> PROCESSING -> COMPLETED
@@ -273,24 +273,24 @@ FAILED  -> retry -> PENDING/PROCESSING
 
 `error` хранит diagnostic reason, но API не должен раскрывать sensitive internal stack/SQL details end user-у.
 
-## 12. Failure scenarios
+## 12. Сценарии отказов
 
 **Analytics unavailable**  
-Job → FAILED/retry; core platform продолжает работать.
+Job → FAILED/повторная попытка; core platform продолжает работать.
 
 **Generation error**  
 No File upload; сохраняется error.
 
 **File upload failed**  
-Report не становится COMPLETED; retry должен избегать orphan duplicate objects либо использовать deterministic/idempotent upload semantics.
+Report не становится COMPLETED; повторная попытка должен избегать orphan duplicate objects либо использовать deterministic/idempotent upload semantics.
 
-**Worker dies after claim**  
-Claim repository должен возвращать stale PROCESSING rows в retry policy/recovery state.
+**фоновый обработчик dies after claim**  
+Claim repository должен возвращать stale PROCESSING rows в политики повторных попыток/recovery state.
 
-**Kafka down after completion**  
+**Kafka недоступна after completion**  
 Report state commits, outbox delivers completion event later.
 
-## 13. Related
+## 13. Связанные разделы
 
 - [Analytics](analytics.md)
 - [File](file.md)
@@ -301,7 +301,7 @@ Report state commits, outbox delivers completion event later.
 
 ---
 
-## Diagram source files
+## Исходники диаграмм
 
 Эти же диаграммы сохранены отдельно в `.eraserdiagram`, чтобы их можно было редактировать как diagram-as-code:
 

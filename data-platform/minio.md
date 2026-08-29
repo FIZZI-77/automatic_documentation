@@ -1,41 +1,41 @@
-# MinIO & Object Storage
+# MinIO и объектное хранилище
 
-> **Источник истины:** ветка `test`, commit `b944502fd1fd72ad91ab7a8f06851d90e7a5c19e`. Документация сверена с текущим кодом и Kubernetes manifests.
+> **Источник истины:** ветка `test`, commit `b944502fd1fd72ad91ab7a8f06851d90e7a5c19e`. Документация сверена с текущим кодом и манифестами Kubernetes.
 
 ## MinIO
 
-MinIO — S3-compatible object storage.
+MinIO — S3-совместимое объектное хранилище.
 
-Consumers:
+потребители:
 
 ```text
 File Service
 pgBackRest
 ```
 
-Use cases:
+Сценарии использования:
 - attachments;
 - user files;
-- generated reports;
-- PostgreSQL backups.
+- сформированные отчёты;
+- резервные копии PostgreSQL.
 
-Production storage baseline:
+Production Хранилище baseline:
 
 ```text
 100Gi
 ```
 
-Current repository topology не подтверждает distributed MinIO HA.
+Текущая топология репозитория не подтверждает распределённую HA-конфигурацию MinIO.
 
-Поэтому MinIO — отдельная production availability concern.
-
----
-
+Поэтому MinIO — отдельная отдельная задача обеспечения высокой доступности.
 
 ---
 
-## Related documentation
+
+---
+
+## Связанные разделы
 
 - [File Service](../services/file.md)
 - [Report Service](../services/report.md)
-- [Backup & Recovery](backup-recovery.md)
+- [Резервное копирование и восстановление](backup-recovery.md)

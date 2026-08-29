@@ -1,10 +1,10 @@
-# Ingress & API Gateway
+# Входящий трафик и API Gateway
 
-> **Источник истины:** ветка `test`, commit `b944502fd1fd72ad91ab7a8f06851d90e7a5c19e`. Документация сверена с текущим кодом и Kubernetes manifests.
+> **Источник истины:** ветка `test`, commit `b944502fd1fd72ad91ab7a8f06851d90e7a5c19e`. Документация сверена с текущим кодом и манифестами Kubernetes.
 
-## Ingress and Edge
+## Ingress и пограничный слой
 
-Istio ingress manifests расположены в:
+Istio манифесты ingress расположены в:
 
 ```text
 k8s/mesh/ingress
@@ -15,14 +15,14 @@ Gateway принимает:
 - HTTPS :443;
 - HTTP перенаправляется на HTTPS.
 
-Для local mesh определены:
+Для локальная service mesh определены:
 
 ```text
 https://city.localhost
 https://api.city.localhost
 ```
 
-Routes:
+Маршруты:
 
 ```text
 city.localhost
@@ -36,30 +36,30 @@ Browser -> ingress использует TLS и HTTP/2 через ALPN.
 Ingress -> API Gateway использует h2c.  
 Ingress -> Frontend остаётся HTTP/1.1.
 
-Важно: `k8s/overlays/prod/kustomization.yaml` включает mesh policies, но **не включает `k8s/mesh/ingress` напрямую**. Поэтому Istio installation и ingress setup являются отдельным platform deployment step.
+Важно: `k8s/overlays/prod/kustomization.yaml` включает mesh policies, но **не включает `k8s/mesh/ingress` напрямую**. Поэтому Istio installation и настройка ingress являются отдельным отдельный шаг развёртывания платформы.
 
 ---
 
 ## API Gateway
 
-API Gateway — внешний application gateway и единая точка доступа к backend.
+API Gateway — внешний прикладной шлюз и единая точка доступа к серверная часть.
 
 Он отвечает за:
 - HTTP/REST;
 - JWT validation;
-- actor context;
+- контекст инициатора;
 - request ID;
-- idempotency metadata;
-- Redis rate limiting;
+- метаданные идемпотентности;
+- Redis ограничение частоты запросов;
 - CORS;
-- gRPC clients;
-- error normalization;
-- request logging;
+- gRPC-клиенты;
+- нормализация ошибок;
+- журналирование запросов;
 - HTTP DTO <-> protobuf mapping.
 
-Gateway не должен владеть domain data или переносить к себе бизнес-логику сервисов.
+Gateway не должен владеть доменные данные или переносить к себе бизнес-логику сервисов.
 
-Runtime port:
+Порт приложения:
 
 ```text
 8081
@@ -67,7 +67,7 @@ Runtime port:
 
 Gateway поддерживает HTTP/1.1 и h2c.
 
-## gRPC clients
+## gRPC-клиенты
 
 | Service | Port |
 |---|---:|
@@ -87,36 +87,36 @@ Gateway поддерживает HTTP/1.1 и h2c.
 | Report | 50064 |
 | Asset | 50065 |
 
-Client chain включает:
+Цепочка клиентских interceptors включает:
 - OpenTelemetry;
-- request-id propagation;
-- idempotency propagation;
-- retry interceptor для transient failures.
+- передача request-id;
+- передача ключа идемпотентности;
+- повторная попытка interceptor для transient failures.
 
-## Rate limiting
+## ограничение частоты запросов
 
-Global baseline:
+Общее ограничение:
 
 ```text
 300 requests/minute
 burst 100
 ```
 
-Public Auth:
+Публичные методы Auth:
 
 ```text
 20 requests/minute
 burst 10
 ```
 
-Private Auth:
+Защищённые методы Auth:
 
 ```text
 30 requests/minute
 burst 10
 ```
 
-Health endpoints исключены из global limiter:
+Эндпоинты проверки состояния исключены из общий ограничитель:
 
 ```text
 GET /health
@@ -126,7 +126,7 @@ GET /readyz
 
 ## JWT
 
-Gateway проверяет access JWT локально RSA public key.
+Gateway проверяет access JWT локально открытый RSA-ключ.
 
 Issuer:
 
@@ -140,15 +140,15 @@ Audience:
 api-gateway
 ```
 
-User ID и roles для защищённых операций должны поступать из проверенного token context, а не считаться доверенными значениями request body.
+User ID и roles для защищённых операций должны поступать из проверенного контекст проверенного токена, а не считаться доверенными значениями тело запроса.
 
 ---
 
 
 ---
 
-## Related documentation
+## Связанные разделы
 
-- [System Overview](system-overview.md)
-- [HTTP API Surface](../reference/http-api.md)
-- [Security Architecture](security.md)
+- [Обзор системы](system-overview.md)
+- [HTTP API](../reference/http-api.md)
+- [Архитектура безопасности](security.md)

@@ -1,46 +1,46 @@
-# Data Ownership & Cross-Service References
+# Владение данными и межсервисные ссылки
 
-## Principle
+## Принцип
 
-A service can own:
-- its tables;
-- its state transitions;
-- its validation rules;
-- its outbox/inbox/projections.
+Сервис может владеть:
+- своими таблицами;
+- своими переходами состояний;
+- своими правилами валидации;
+- своими outbox/inbox и локальными проекциями.
 
-A service must not enforce a database FK to a table owned by another service/database.
+Сервис не должен создавать внешний ключ БД на таблицу, принадлежащую другому сервису или другой базе данных.
 
-## Important logical references
+## Основные логические ссылки
 
-| Stored by | Field | Owned by |
+| Где хранится | Поле | Кто владеет данными |
 |---|---|---|
 | Profile | `user_id` | Auth |
 | Profile | `department_id` | Department |
-| Profile | `skill_id` | Brigade skill catalogue |
+| Profile | `skill_id` | каталог навыков Brigade Service |
 | Profile | `certificate_file_id/avatar_file_id` | File |
 | Brigade | `department_id` | Department |
 | Brigade | `user_id/profile_id/work_profile_id` | Auth/Profile |
-| Brigade | projected `ticket_id/route_id` | Ticket/Routing |
+| Brigade | проекция `ticket_id/route_id` | Ticket/Routing |
 | Ticket | `user_id` | Auth |
 | Ticket | `brigade_id` | Brigade |
 | Ticket | `asset_id` | Asset |
 | Location | `brigade_id` | Brigade |
 | Dispatch | ticket/brigade/route IDs | Ticket/Brigade/Routing |
 | Routing | `ticket_id/brigade_id` | Ticket/Brigade |
-| File | `resource_type/resource_id` | polymorphic external domain resource |
-| SLA | ticket/department/category IDs | Ticket/Department/Ticket category |
-| Asset | ticket/brigade/department/user IDs | respective services |
+| File | `resource_type/resource_id` | полиморфная ссылка на ресурс другого домена |
+| SLA | ID ticket/department/category | Ticket/Department/категория Ticket |
+| Asset | ticket/brigade/department/user IDs | соответствующие сервисы |
 
-## Why
+## Зачем это нужно
 
-This avoids:
-- distributed FK availability coupling;
-- cross-service migration ordering;
-- impossible independent restore;
-- hidden writes to another bounded context;
-- Citus/Patroni topology leaking into unrelated services.
+Это позволяет избежать:
+- связи доступности разных сервисов через распределённые внешние ключи;
+- жёсткой очередности межсервисных миграций;
+- невозможности независимо восстановить отдельный сервис;
+- скрытых записей в другой доменный контекст;
+- протекания деталей топологии Citus/Patroni в несвязанные сервисы.
 
-Correct integrity mechanisms are:
-- synchronous domain validation for write-critical references;
-- asynchronous local projection for read-heavy paths;
-- reconciliation jobs where eventual consistency is acceptable.
+Корректные механизмы обеспечения целостности:
+- синхронная доменная проверка критичных ссылок при записи;
+- асинхронная локальная проекция для интенсивных сценариев чтения;
+- периодические задачи сверки там, где допустима согласованность в конечном счёте.

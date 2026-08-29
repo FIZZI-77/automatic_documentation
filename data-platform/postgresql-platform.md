@@ -1,10 +1,10 @@
-# PostgreSQL Platform & PgBouncer
+# PostgreSQL Platform и PgBouncer
 
-> **Источник истины:** ветка `test`, commit `b944502fd1fd72ad91ab7a8f06851d90e7a5c19e`. Документация сверена с текущим кодом и Kubernetes manifests.
+> **Источник истины:** ветка `test`, commit `b944502fd1fd72ad91ab7a8f06851d90e7a5c19e`. Документация сверена с текущим кодом и манифестами Kubernetes.
 
 ## PostgreSQL Platform
 
-Production overlay вводит consolidated HA PostgreSQL platform.
+Production overlay вводит единую HA-платформу PostgreSQL.
 
 Topology:
 
@@ -25,9 +25,9 @@ postgres-platform-replicas
 
 Pod anti-affinity размещает Patroni members на разных Kubernetes hosts.
 
-## Database ownership
+## Владение базами данных
 
-Platform cluster обслуживает logical databases следующих services:
+Platform cluster обслуживает логические базы данных следующих services:
 
 - Auth;
 - Department;
@@ -43,7 +43,7 @@ Platform cluster обслуживает logical databases следующих ser
 - Report;
 - Asset.
 
-Каждый service сохраняет logical ownership своей database.
+Каждый service сохраняет логическое владение своей database.
 
 Production standalone base Postgres StatefulSets патчатся в:
 
@@ -53,7 +53,7 @@ replicas: 0
 
 чтобы не конкурировать с HA platform.
 
-## Current Patroni resource baseline
+## Текущие базовые ресурсы Patroni
 
 ```text
 requests:
@@ -73,7 +73,7 @@ ReadWriteOnce
 storageClass: standard-rwo
 ```
 
-PVC retention:
+политика сохранения PVC:
 
 ```text
 whenDeleted: Retain
@@ -84,7 +84,7 @@ whenScaled: Retain
 
 ## PgBouncer
 
-Database clients проходят через PgBouncer.
+Клиенты БД проходят через PgBouncer.
 
 Logical endpoints:
 
@@ -97,9 +97,9 @@ pgbouncer-ticket-replicas
 ```
 
 Purpose:
-- connection pooling;
-- control of DB connection fan-out;
-- write/read routing.
+- пулинг соединений;
+- control of рост числа подключений к БД;
+- разделение записи и чтения.
 
 Primary endpoint используется для writes.
 
@@ -110,8 +110,8 @@ Replica endpoint используется сервисами с separate read po
 
 ---
 
-## Related documentation
+## Связанные разделы
 
 - [Ticket Citus Cluster](ticket-citus.md)
-- [Backup & Recovery](backup-recovery.md)
-- [Reliability & High Availability](../architecture/reliability-ha.md)
+- [Резервное копирование и восстановление](backup-recovery.md)
+- [Отказоустойчивость и высокая доступность](../architecture/reliability-ha.md)

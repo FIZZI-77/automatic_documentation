@@ -1,8 +1,8 @@
-# Port Map
+# Карта портов
 
-> **Источник истины:** ветка `test`, commit `b944502fd1fd72ad91ab7a8f06851d90e7a5c19e`. Документация сверена с текущим кодом и Kubernetes manifests.
+> **Источник истины:** ветка `test`, commit `b944502fd1fd72ad91ab7a8f06851d90e7a5c19e`. Документация сверена с текущим кодом и манифестами Kubernetes.
 
-## Port Map
+## Карта портов
 
 | Component | Port |
 |---|---:|
@@ -44,7 +44,7 @@
 
 ---
 
-## Related documentation
+## Связанные разделы
 
-- [System Overview](../architecture/system-overview.md)
-- [Kubernetes Production Architecture](../architecture/kubernetes-production.md)
+- [Обзор системы](../architecture/system-overview.md)
+- [Production-архитектура Kubernetes](../architecture/kubernetes-production.md)

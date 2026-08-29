@@ -1,23 +1,23 @@
-# Security Architecture
+# Архитектура безопасности
 
-> **Источник истины:** ветка `test`, commit `b944502fd1fd72ad91ab7a8f06851d90e7a5c19e`. Документация сверена с текущим кодом и Kubernetes manifests.
+> **Источник истины:** ветка `test`, commit `b944502fd1fd72ad91ab7a8f06851d90e7a5c19e`. Документация сверена с текущим кодом и манифестами Kubernetes.
 
-Security строится в несколько слоёв: edge authentication, JWT actor context, Kubernetes NetworkPolicy,
+Security строится в несколько слоёв: edge authentication, JWT контекст инициатора, Kubernetes NetworkPolicy,
 Istio STRICT mTLS и workload security contexts.
 
-## Istio Service Mesh
+## Service Mesh на Istio
 
-Namespace-wide PeerAuthentication:
+пространство имён-wide PeerAuthentication:
 
 ```text
 mtls.mode = STRICT
 ```
 
-Application workloads находятся внутри mesh.
+Прикладные workloads находятся внутри mesh.
 
-Stateful infrastructure — вне mesh.
+Инфраструктура с состоянием — вне mesh.
 
-## Explicit plaintext infrastructure rules
+## Явные правила для инфраструктуры без Istio TLS
 
 DestinationRules отключают Istio TLS для:
 - PgBouncer platform;
@@ -28,9 +28,9 @@ DestinationRules отключают Istio TLS для:
 - Location Sentinel;
 - Notification Redis.
 
-Это intentional design: native stateful protocols не помещаются под wildcard `ISTIO_MUTUAL`.
+Это намеренное архитектурное решение: нативные протоколы stateful-компонентов не помещаются под wildcard `ISTIO_MUTUAL`.
 
-## Application connection pool baseline
+## Базовые ограничения пула соединений приложений
 
 ```text
 TCP connect timeout: 3s
@@ -41,7 +41,7 @@ max requests per connection: 100
 max retries: 3
 ```
 
-## Authorization status
+## Текущее состояние авторизации в mesh
 
 Current Istio AuthorizationPolicy работает в:
 
@@ -49,35 +49,35 @@ Current Istio AuthorizationPolicy работает в:
 AUDIT
 ```
 
-для detection unauthenticated backend traffic.
+для выявление неаутентифицированного межсервисного трафика.
 
-Enforcement отложен, потому что workloads пока не имеют уникальные per-service Kubernetes ServiceAccounts.
+Принудительное применение отложен, потому что workloads пока не имеют уникальные per-service Kubernetes ServiceAccounts.
 
-Для корректного SPIFFE-based enforcement нужны отдельные service identities.
+Для корректного SPIFFE-based Принудительное применение нужны отдельные идентификаторы сервисов.
 
-## Retry principle
+## Принцип повторных попыток
 
-Business writes нельзя безусловно retry-ить на mesh уровне.
+Операции записи бизнес-данных нельзя безусловно повторная попытка-ить на mesh уровне.
 
-В canary scenario retries ограничены health endpoints, потому что idempotency business operations нельзя предполагать автоматически.
+В сценарий canary-развёртывания повторные попытки ограничены Эндпоинты проверки состояния, потому что idempotency business operations нельзя предполагать автоматически.
 
 ---
 
-## Network Security
+## Сетевая безопасность
 
-Production network manifests включают:
+Production-манифесты сетевых политик включают:
 - default-deny ingress;
 - default-deny egress;
-- segmented internal communication;
+- сегментированные правила внутреннего взаимодействия;
 - API Gateway ingress;
-- metrics scraping allowances.
+- разрешения на сбор метрик.
 
 Base также имеет:
 - default-deny-ingress;
 - allow-internal-ingress;
 - allow-api-gateway-ingress.
 
-Security boundary состоит из двух слоёв:
+Граница безопасности состоит из двух слоёв:
 
 ```text
 Kubernetes NetworkPolicy
@@ -87,28 +87,28 @@ Istio mTLS / policies
 
 ---
 
-## Kubernetes Workload Security
+## Безопасность workloads в Kubernetes
 
-Base manifests используют production-oriented hardening:
+Base манифесты используют настройки усиления безопасности для production:
 - explicit resource requests/limits;
 - RuntimeDefault seccomp;
-- dropped Linux capabilities;
-- no privilege escalation;
-- service-account token disabling where possible;
+- отключённые Linux capabilities;
+- запрет повышения привилегий;
+- отключение ServiceAccount token там, где он не нужен;
 - readiness/liveness/startup probes;
-- rolling updates;
-- PVC retention;
+- пошаговое обновление pods;
+- политика сохранения PVC;
 - Job deadlines and TTL.
 
-Patroni intentionally имеет Kubernetes ServiceAccount token, потому что использует Kubernetes как DCS/discovery mechanism.
+Patroni intentionally имеет Kubernetes ServiceAccount token, потому что использует Kubernetes как механизм DCS и обнаружения участников.
 
 ---
 
 
 ---
 
-## Related documentation
+## Связанные разделы
 
-- [Ingress & API Gateway](ingress-api-gateway.md)
+- [Входящий трафик и API Gateway](ingress-api-gateway.md)
 - [Auth Service](../services/auth.md)
-- [Kubernetes Production Architecture](kubernetes-production.md)
+- [Production-архитектура Kubernetes](kubernetes-production.md)

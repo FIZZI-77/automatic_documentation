@@ -1,15 +1,15 @@
-# Production Hardening
+# Усиление production-конфигурации
 
-> **Источник истины:** ветка `test`, commit `b944502fd1fd72ad91ab7a8f06851d90e7a5c19e`. Документация сверена с текущим кодом и Kubernetes manifests.
+> **Источник истины:** ветка `test`, commit `b944502fd1fd72ad91ab7a8f06851d90e7a5c19e`. Документация сверена с текущим кодом и манифестами Kubernetes.
 
-## Recommended Production Hardening
+## Рекомендуемое усиление production-конфигурации
 
 1. Отдельный Kubernetes ServiceAccount для каждого service.
-2. Istio AuthorizationPolicy enforcement по SPIFFE identities.
-3. HPA/PDB/topology spread для critical backend Deployments.
-4. Production persistent observability storage.
+2. Istio AuthorizationPolicy Принудительное применение по SPIFFE identities.
+3. HPA/PDB/Распределение pods по топологии для critical серверная часть Deployments.
+4. Production persistent observability Хранилище.
 5. Отдельный prod observability overlay.
-6. Включить logging stack в prod или вынести logs во внешний backend.
+6. Включить стек централизованных логов в prod или вынести logs во внешний серверная часть.
 7. Distributed MinIO или external S3.
 8. ClickHouse Keeper + replicated topology при подтверждённой нагрузке.
 9. Регулярные restore drills Platform/PostgreSQL/Citus.
@@ -30,8 +30,8 @@
 
 ---
 
-## Related documentation
+## Связанные разделы
 
-- [Architecture Caveats](../architecture/caveats-roadmap.md)
-- [Reliability & High Availability](../architecture/reliability-ha.md)
+- [Ограничения архитектуры](../architecture/caveats-roadmap.md)
+- [Отказоустойчивость и высокая доступность](../architecture/reliability-ha.md)
 - [Suggested SLOs](slos.md)

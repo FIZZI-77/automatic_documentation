@@ -1,8 +1,8 @@
-# Backup & Recovery
+# Резервное копирование и восстановление
 
-> **Источник истины:** ветка `test`, commit `b944502fd1fd72ad91ab7a8f06851d90e7a5c19e`. Документация сверена с текущим кодом и Kubernetes manifests.
+> **Источник истины:** ветка `test`, commit `b944502fd1fd72ad91ab7a8f06851d90e7a5c19e`. Документация сверена с текущим кодом и манифестами Kubernetes.
 
-## PostgreSQL Backup and Recovery
+## Резервное копирование и восстановление PostgreSQL
 
 PostgreSQL HA image использует:
 
@@ -24,8 +24,8 @@ postgres-backups
 
 Features:
 - zstd compression;
-- async WAL archive;
-- retention configuration.
+- асинхронное архивирование WAL;
+- настройки срока хранения.
 
 Platform backup CronJob:
 
@@ -39,23 +39,23 @@ Concurrency:
 Forbid
 ```
 
-Daily job выполняет differential backup.
+Ежедневная задача выполняет дифференциальную резервную копию.
 
-Manifests также содержат:
-- backup bucket init;
-- backup initialization;
-- Ticket/Citus backup jobs.
+манифесты также содержат:
+- инициализация bucket для резервных копий;
+- инициализация механизма резервного копирования;
+- Ticket/Citus задачи резервного копирования.
 
-Operational requirement:
+Эксплуатационное требование:
 
-**backup считается рабочим только после проверенного restore drill.**
-
----
-
+**backup считается рабочим только после проверенного проверочное восстановление.**
 
 ---
 
-## Related documentation
+
+---
+
+## Связанные разделы
 
 - [PostgreSQL Platform](postgresql-platform.md)
 - [Ticket Citus Cluster](ticket-citus.md)

@@ -1,48 +1,48 @@
-# Auth Service — Detailed Design
+# Auth Service — Подробное устройство
 
-> **Source of truth:** `test` @ `b944502fd1fd72ad91ab7a8f06851d90e7a5c19e`. Страница сверена с текущими models/service/repository/migrations и runtime wiring.
+> **Источник истины:** `test` @ `b944502fd1fd72ad91ab7a8f06851d90e7a5c19e`. Страница сверена с текущими моделями, сервисной логикой, репозиториями данных, миграциями и фактической конфигурацией зависимостей при запуске.
 
 
-## Source layout
+## Структура исходного кода
 
-Основные source-of-truth файлы этого bounded context:
+Основные файлы, определяющие реализацию этого доменного контекста:
 
 ```text
 Auth_Service/
-├── models/                 domain structures, enums, input/result DTO
-├── src/core/service/       business/application logic
-├── src/core/repository/    persistence queries and transactional operations
-├── src/core/handler/       gRPC transport mapping (если выделен отдельной папкой)
-├── src/cmd/server/         bootstrap, dependencies, workers/consumers
+├── models/                 доменные структуры, enum и входные/выходные DTO
+├── src/core/service/       бизнес- и прикладная логика
+├── src/core/repository/    запросы к хранилищу и транзакционные операции
+├── src/core/handler/       преобразование gRPC-транспорта (если выделен отдельной папкой)
+├── src/cmd/server/         инициализация, зависимости, фоновые обработчики/потребители
 └── scheme/                 SQL/ClickHouse migrations
 ```
 
-При расхождении старого README с реализацией приоритет имеют `models`, `src/core/service`, runtime wiring в `src/cmd/server` и `scheme`.
+Если старый README расходится с реализацией, приоритет имеют `models`, `src/core/service`, фактическое подключение зависимостей при запуске в `src/cmd/server` и `scheme`.
 
-## 1. Назначение и bounded context
+## 1. Назначение и доменный контекст
 
-Auth Service — единственный владелец identity/security state. Его граница намеренно отделена от Profile: Auth знает про credentials, роли, sessions и token lifecycle, но не должен хранить рабочие должности, бригады, адреса заявок и прочую предметную модель.
+Auth Service — единственный владелец состояния идентификации и безопасности. Его граница намеренно отделена от Profile: Auth знает про учётные данные, роли, sessions и жизненный цикл токенов, но не должен хранить рабочие должности, бригады, адреса заявок и прочую предметную модель.
 
 **Что принадлежит Auth**
-- account identity: email/username;
-- password hash;
-- account active/email-verified state;
-- roles;
-- sessions;
-- access JWT issuance;
-- refresh-token rotation;
-- verification/reset one-time tokens;
-- signing/JWKS boundary;
-- authentication events.
+- идентификационные данные учётной записи: email/username;
+- хеш пароля;
+- состояние активности учётной записи и подтверждения email;
+- роли;
+- сессии;
+- выпуск access JWT;
+- ротация refresh token;
+- одноразовые токены подтверждения и сброса пароля;
+- ключи подписи и JWKS;
+- события аутентификации.
 
 **Что не принадлежит Auth**
 - ФИО/телефон/рабочий профиль — [Profile Service](profile.md);
-- department membership — Profile/Department;
-- authorization rules конкретного домена — соответствующий domain service.
+- принадлежность к подразделению — Profile/Department;
+- правила авторизации конкретного домена — соответствующий доменный сервис.
 
 ## 2. Внутреннее строение
 
-Фактическая структура следует layered design:
+Фактическая структура следует слоистой архитектуре:
 
 ```text
 gRPC Handler
@@ -54,20 +54,20 @@ Repository / Tx repository
 PostgreSQL
 ```
 
-Cross-cutting components:
-- mail service для verification/reset;
+Сквозные компоненты:
+- почтовый компонент для verification/reset;
 - JWT signer/JWKS;
-- idempotency support;
+- поддержка идемпотентности;
 - Transactional Outbox relay;
-- request-id/logging/telemetry;
-- graceful shutdown.
+- request-id, журналирование и телеметрия;
+- корректное завершение работы.
 
-## 3. Domain model
+## 3. Доменная модель
 
 Основные Go-модели: `User`, `Session`, `RefreshToken`, `OneTimeToken`, `UserAuthInfo`.  
-`RegisterInput/LoginInput/...` являются application-command DTO, а не DB entities.
+`RegisterInput/LoginInput/...` являются DTO прикладных команд, а не сущности БД.
 
-Token types:
+Типы одноразовых токенов:
 
 ```text
 email_verification
@@ -76,7 +76,7 @@ password_reset
 
 Access token не хранится в PostgreSQL. Он проверяется криптографически. Stateful security state находится в sessions/refresh token records.
 
-## 4. Database model
+## 4. Модель данных
 
 ```entity-relationship-diagram
 notation crows-feet
@@ -150,13 +150,13 @@ users.id < one_time_tokens.user_id
 
 | Поле | Тип | Ограничения / default | Зачем нужно |
 | --- | --- | --- | --- |
-| `id` | `UUID` | PK, `gen_random_uuid()` | Стабильный ID пользователя, который передаётся в остальные сервисы как logical reference. |
+| `id` | `UUID` | PK, `gen_random_uuid()` | Стабильный ID пользователя, который передаётся в остальные сервисы как Логическая ссылка. |
 | `email` | `VARCHAR(255)` | NOT NULL, UNIQUE | Логин/канал связи пользователя; uniqueness обеспечивает одну учётную запись на email. |
 | `username` | `VARCHAR(100)` | NOT NULL, UNIQUE | Человекочитаемое имя учётной записи. |
 | `password_hash` | `TEXT` | NOT NULL | bcrypt hash пароля. Raw password никогда не сохраняется. |
 | `email_verified` | `BOOLEAN` | NOT NULL, default `false` | Флаг завершённого email verification flow. |
 | `is_active` | `BOOLEAN` | NOT NULL, default `true` | Глобально отключает возможность аутентификации без удаления account history. |
-| `created_at` | `TIMESTAMPTZ` | NOT NULL, default `now()` | Время создания записи; используется для аудита, сортировки и retention/query patterns. |
+| `created_at` | `TIMESTAMPTZ` | NOT NULL, default `now()` | Время создания записи; используется для аудита, сортировки и политик хранения и типовых запросов. |
 | `updated_at` | `TIMESTAMPTZ` | NOT NULL, default `now()` | Время последнего изменения записи. |
 
 ### `sessions`
@@ -174,9 +174,9 @@ users.id < one_time_tokens.user_id
 | `revoked_at` | `TIMESTAMPTZ` | NULL | Когда session была отозвана. |
 | `expires_at` | `TIMESTAMPTZ` | NOT NULL | Server-side срок жизни session. |
 | `last_seen_at` | `TIMESTAMPTZ` | NULL | Последняя подтверждённая активность/refresh. |
-| `created_at` | `TIMESTAMPTZ` | NOT NULL, default `now()` | Время создания записи; используется для аудита, сортировки и retention/query patterns. |
+| `created_at` | `TIMESTAMPTZ` | NOT NULL, default `now()` | Время создания записи; используется для аудита, сортировки и политик хранения и типовых запросов. |
 
-**Индексы и query patterns**
+**Индексы и типовые запросы**
 
 - `idx_sessions_user_id` — быстрый поиск всех sessions пользователя для logout-all.
 - `idx_sessions_client_id` — поиск/диагностика session по client.
@@ -188,16 +188,16 @@ users.id < one_time_tokens.user_id
 
 | Поле | Тип | Ограничения / default | Зачем нужно |
 | --- | --- | --- | --- |
-| `id` | `UUID` | PK, `gen_random_uuid()` | Primary key сущности. |
+| `id` | `UUID` | PK, `gen_random_uuid()` | Первичный ключ сущности. |
 | `user_id` | `UUID` | FK → `users.id`, CASCADE | Логический/локальный идентификатор пользователя; если FK не объявлен, владелец пользователя находится в Auth Service. |
 | `session_id` | `UUID` | FK → `sessions.id`, CASCADE | Жёстко привязывает refresh token к session. |
 | `token_hash` | `TEXT` | NOT NULL, UNIQUE | Hash opaque refresh token; утечка DB не раскрывает usable raw token. |
 | `is_revoked` | `BOOLEAN` | NOT NULL, default `false` | Булевый флаг состояния/поведения. |
-| `revoked_at` | `TIMESTAMPTZ` | NULL | Timestamp доменного события/изменения состояния. |
+| `revoked_at` | `TIMESTAMPTZ` | NULL | Метка времени доменного события или изменения состояния. |
 | `expires_at` | `TIMESTAMPTZ` | NOT NULL | Время истечения срока действия записи/токена/резерва. |
 | `used_at` | `TIMESTAMPTZ` | NULL | Отмечает уже использованный token и помогает обнаружить replay. |
 | `replaced_by_token_id` | `UUID` | self FK → `refresh_tokens.id`, SET NULL | Связывает старый token с новым при rotation. |
-| `created_at` | `TIMESTAMPTZ` | NOT NULL, default `now()` | Время создания записи; используется для аудита, сортировки и retention/query patterns. |
+| `created_at` | `TIMESTAMPTZ` | NOT NULL, default `now()` | Время создания записи; используется для аудита, сортировки и политик хранения и типовых запросов. |
 
 ### `roles`
 
@@ -205,14 +205,14 @@ users.id < one_time_tokens.user_id
 
 | Поле | Тип | Ограничения / default | Зачем нужно |
 | --- | --- | --- | --- |
-| `id` | `UUID` | PK, `gen_random_uuid()` | Primary key сущности. |
-| `name` | `VARCHAR(50)` | NOT NULL, UNIQUE | Стабильный role code, попадающий в JWT/actor context. |
+| `id` | `UUID` | PK, `gen_random_uuid()` | Первичный ключ сущности. |
+| `name` | `VARCHAR(50)` | NOT NULL, UNIQUE | Стабильный код роли, попадающий в JWT/контекст инициатора. |
 | `description` | `TEXT` | NULL | Описание назначения роли. |
-| `created_at` | `TIMESTAMPTZ` | NOT NULL, default `now()` | Время создания записи; используется для аудита, сортировки и retention/query patterns. |
+| `created_at` | `TIMESTAMPTZ` | NOT NULL, default `now()` | Время создания записи; используется для аудита, сортировки и политик хранения и типовых запросов. |
 
 ### `user_roles`
 
-Many-to-many связь account ↔ role.
+Связь многие-ко-многим account ↔ role.
 
 | Поле | Тип | Ограничения / default | Зачем нужно |
 | --- | --- | --- | --- |
@@ -226,17 +226,17 @@ Many-to-many связь account ↔ role.
 
 | Поле | Тип | Ограничения / default | Зачем нужно |
 | --- | --- | --- | --- |
-| `id` | `UUID` | PK, `gen_random_uuid()` | Primary key сущности. |
+| `id` | `UUID` | PK, `gen_random_uuid()` | Первичный ключ сущности. |
 | `user_id` | `UUID` | FK → `users.id`, CASCADE | Логический/локальный идентификатор пользователя; если FK не объявлен, владелец пользователя находится в Auth Service. |
-| `token_hash` | `TEXT` | NOT NULL, UNIQUE | В БД хранится только hash opaque token. |
+| `token_hash` | `TEXT` | NOT NULL, UNIQUE | В БД хранится только хеш непрозрачного токена. |
 | `type` | `VARCHAR(64)` | NOT NULL | `email_verification` или `password_reset`. |
 | `expires_at` | `TIMESTAMPTZ` | NOT NULL | Время истечения срока действия записи/токена/резерва. |
-| `used_at` | `TIMESTAMPTZ` | NULL | Non-null означает, что token больше нельзя применить. |
-| `created_at` | `TIMESTAMPTZ` | NOT NULL, default `now()` | Время создания записи; используется для аудита, сортировки и retention/query patterns. |
+| `used_at` | `TIMESTAMPTZ` | NULL | Ненулевое значение означает, что token больше нельзя применить. |
+| `created_at` | `TIMESTAMPTZ` | NOT NULL, default `now()` | Время создания записи; используется для аудита, сортировки и политик хранения и типовых запросов. |
 
-**Индексы и query patterns**
+**Индексы и типовые запросы**
 
-- `idx_one_time_tokens_user_id` — invalidate/search tokens пользователя.
+- `idx_one_time_tokens_user_id` — инвалидация и поиск токенов пользователя.
 - `idx_one_time_tokens_type` — выборка по назначению.
 - `idx_one_time_tokens_expires_at` — expiry cleanup.
 
@@ -246,16 +246,16 @@ Many-to-many связь account ↔ role.
 
 | Поле | Тип | Ограничения / default | Зачем нужно |
 | --- | --- | --- | --- |
-| `id` | `UUID` | PK, `gen_random_uuid()` | Primary key сущности. |
+| `id` | `UUID` | PK, `gen_random_uuid()` | Первичный ключ сущности. |
 | `kid` | `VARCHAR(100)` | NOT NULL, UNIQUE | JWT Key ID для выбора public key/JWKS. |
 | `algorithm` | `VARCHAR(20)` | NOT NULL | Алгоритм подписи. |
 | `public_key_pem` | `TEXT` | NOT NULL | Публичная часть ключа. |
 | `private_key_pem` | `TEXT` | NOT NULL | Приватная часть signing key. Это чувствительные данные. |
 | `is_active` | `BOOLEAN` | NOT NULL, default `false` | Какой ключ используется для новых JWT. |
-| `created_at` | `TIMESTAMPTZ` | NOT NULL, default `now()` | Время создания записи; используется для аудита, сортировки и retention/query patterns. |
+| `created_at` | `TIMESTAMPTZ` | NOT NULL, default `now()` | Время создания записи; используется для аудита, сортировки и политик хранения и типовых запросов. |
 | `expires_at` | `TIMESTAMPTZ` | NULL | Окончание жизненного цикла ключа. |
 
-**Индексы и query patterns**
+**Индексы и типовые запросы**
 
 - `idx_signing_keys_is_active` — быстрый выбор active key.
 
@@ -269,22 +269,22 @@ Transactional Outbox для надёжной публикации auth domain ev
 
 | Поле | Тип | Ограничения / default | Зачем нужно |
 | --- | --- | --- | --- |
-| `id` | `UUID` | PK | Primary key сущности. |
+| `id` | `UUID` | PK | Первичный ключ сущности. |
 | `aggregate_type` | `VARCHAR(100)` | NOT NULL | Тип aggregate, например user/session. |
 | `aggregate_id` | `UUID` | NOT NULL | ID aggregate. |
 | `event_type` | `VARCHAR(100)` | NOT NULL | Тип доменного/интеграционного события. |
-| `payload` | `JSONB` | NOT NULL | Сериализованное тело события; JSONB позволяет сохранять event contract без жёсткой табличной схемы. |
+| `payload` | `JSONB` | NOT NULL | Сериализованное тело события; JSONB позволяет сохранять контракт события без жёсткой табличной схемы. |
 | `status` | `VARCHAR(50)` | default `PENDING`, CHECK | `PENDING \| PROCESSING \| SENT \| FAILED`. |
-| `attempts` | `INT` | default `0` | Количество попыток обработки/доставки; используется retry/backoff логикой. |
-| `last_error` | `TEXT` | NULL | Последняя техническая ошибка; нужна для диагностики и retry policy. |
-| `next_attempt_at` | `TIMESTAMP` | default `now()` | Не раньше какого момента worker может повторить обработку. |
-| `locked_at` | `TIMESTAMP` | NULL | Время захвата записи worker-ом; помогает координировать конкурентных consumers/workers. |
-| `created_at` | `TIMESTAMP` | default `now()` | Время создания записи; используется для аудита, сортировки и retention/query patterns. |
+| `attempts` | `INT` | default `0` | Количество попыток обработки/доставки; используется повторных попыток с задержкой логикой. |
+| `last_error` | `TEXT` | NULL | Последняя техническая ошибка; нужна для диагностики и политики повторных попыток. |
+| `next_attempt_at` | `TIMESTAMP` | default `now()` | Не раньше какого момента фоновый обработчик может повторить обработку. |
+| `locked_at` | `TIMESTAMP` | NULL | Время захвата записи фоновый обработчик-ом; помогает координировать конкурентных потребители/фоновые обработчики. |
+| `created_at` | `TIMESTAMP` | default `now()` | Время создания записи; используется для аудита, сортировки и политик хранения и типовых запросов. |
 | `sent_at` | `TIMESTAMP` | NULL | Время успешной публикации/доставки. |
 
-**Индексы и query patterns**
+**Индексы и типовые запросы**
 
-- `outbox_events_retry_idx(status,next_attempt_at,created_at)` — worker queue.
+- `outbox_events_retry_idx(status,next_attempt_at,created_at)` — фоновый обработчик queue.
 - `idx_outbox_events_aggregate_id` — поиск событий aggregate.
 - `idx_outbox_events_event_type` — диагностика/операционные выборки.
 
@@ -294,37 +294,37 @@ Transactional Outbox для надёжной публикации auth domain ev
 
 | Поле | Тип | Ограничения / default | Зачем нужно |
 | --- | --- | --- | --- |
-| `id` | `UUID` | PK, `gen_random_uuid()` | Primary key сущности. |
-| `actor_key` | `VARCHAR(128)` | NOT NULL, default `''` | Стабильный ключ инициатора для scope идемпотентности. |
+| `id` | `UUID` | PK, `gen_random_uuid()` | Первичный ключ сущности. |
+| `actor_key` | `VARCHAR(128)` | NOT NULL, default `''` | Стабильный ключ инициатора для области идемпотентности. |
 | `operation` | `VARCHAR(100)` | NOT NULL | Имя бизнес-операции, к которой относится idempotency key. |
-| `idempotency_key` | `VARCHAR(128)` | NOT NULL | Ключ повтора запроса, присланный caller-ом. |
-| `request_hash` | `VARCHAR(128)` | NOT NULL | Hash нормализованного запроса; позволяет обнаружить повторное использование ключа с другим payload. |
+| `idempotency_key` | `VARCHAR(128)` | NOT NULL | Ключ повтора запроса, присланный вызывающей стороной. |
+| `request_hash` | `VARCHAR(128)` | NOT NULL | Хеш нормализованного запроса; позволяет обнаружить повторное использование ключа с другим телом запроса. |
 | `status` | `VARCHAR(32)` | default `PROCESSING`, CHECK | `PROCESSING \| COMPLETED \| FAILED`. |
 | `response` | `JSONB` | NULL | Сохранённый результат завершённой идемпотентной операции. |
 | `error` | `TEXT` | NULL | Сохранённая ошибка операции или генерации. |
 | `resource_type` | `VARCHAR(100)` | NULL | Тип созданного/изменённого ресурса. |
 | `resource_id` | `UUID` | NULL | ID созданного/изменённого ресурса. |
-| `created_at` | `TIMESTAMP` | default `now()` | Время создания записи; используется для аудита, сортировки и retention/query patterns. |
+| `created_at` | `TIMESTAMP` | default `now()` | Время создания записи; используется для аудита, сортировки и политик хранения и типовых запросов. |
 | `updated_at` | `TIMESTAMP` | default `now()` | Время последнего изменения записи. |
 | `expires_at` | `TIMESTAMP` | default `now()+24h` | Время истечения срока действия записи/токена/резерва. |
 
-**Индексы и query patterns**
+**Индексы и типовые запросы**
 
 - UNIQUE `(actor_key, operation, idempotency_key)` — одна операция на key в actor scope.
 - `expires_at` — cleanup старых результатов.
 - `status` — polling/recovery зависших PROCESSING записей.
 
 
-## 5. Service methods
+## 5. Методы сервиса
 
 | Метод | Назначение | Ключевые side effects |
 | --- | --- | --- |
 | `Register` | Создаёт account после validation/uniqueness/password hashing. | `users`; verification token/mail; domain event. |
-| `Login` | Проверяет credentials и создаёт отдельную session. | `sessions`, `refresh_tokens`, access JWT. |
-| `Refresh` | Выполняет refresh-token rotation. | Отзывает/помечает old token, создаёт новый token pair. |
+| `Login` | Проверяет учётные данные и создаёт отдельную session. | `sessions`, `refresh_tokens`, access JWT. |
+| `Refresh` | Выполняет ротация refresh token. | Отзывает/помечает old token, создаёт новый token pair. |
 | `Logout` | Отзывает одну session. | Session + все её refresh tokens становятся revoked. |
 | `LogoutAll` | Отзывает все sessions пользователя. | Массовая invalidation refresh/session state. |
-| `GetUserAuthInfo` | Возвращает identity read model. | Чтение user + roles/permissions. |
+| `GetUserAuthInfo` | Возвращает identity модель для чтения. | Чтение user + roles/permissions. |
 | `GetJWKS` | Отдаёт публичный key material. | Не раскрывает private key. |
 | `ChangePassword` | Проверяет old password и меняет bcrypt hash. | Может инвалидировать current/all sessions. |
 | `SendVerification` | Выпускает новый verification token. | Инвалидирует старые usable tokens; отправляет email. |
@@ -333,7 +333,7 @@ Transactional Outbox для надёжной публикации auth domain ev
 | `ResetPassword` | Меняет пароль по reset token. | Отзывает все sessions/refresh tokens. |
 
 
-## 6. Login flow
+## 6. Процесс входа
 
 ```sequence-diagram
 typeface clean
@@ -351,9 +351,9 @@ Gateway > Client: tokens
 ```
 
 
-Главная причина хранить session отдельно от refresh token — возможность отозвать конкретное устройство, вести lifecycle client login и связывать цепочку rotation с одной server-side security boundary.
+Главная причина хранить session отдельно от refresh token — возможность отозвать конкретное устройство, вести жизненный цикл client login и связывать цепочку rotation с одной server-side Граница безопасности.
 
-## 7. Refresh-token rotation
+## 7. Ротация refresh token
 
 ```sequence-diagram
 typeface clean
@@ -376,26 +376,26 @@ else [label: expired/revoked/replayed] {
 
 `used_at` + `replaced_by_token_id` позволяют отличить нормальную rotation от повторного использования старого token. Это значительно сильнее простой модели «долгоживущий refresh token без состояния».
 
-## 8. JWT/JWKS security model
+## 8. Модель безопасности JWT/JWKS
 
 - private RSA key принадлежит Auth;
 - API Gateway не должен иметь private key;
 - Gateway локально проверяет access token public key;
 - в JWT передаются user/session/roles и стандартные claims;
-- downstream сервисы получают actor context после Gateway validation;
+- downstream сервисы получают контекст инициатора после Gateway validation;
 - sensitive operations всё равно обязаны выполнять собственные role/domain checks.
 
-## 9. Idempotency
+## 9. Идемпотентность
 
 Write operation может быть обёрнута ключом `(actor_key, operation, idempotency_key)`. `request_hash` защищает от опасного случая, когда caller повторно использует тот же key для другого payload. Завершённый result можно вернуть повторно без второго side effect.
 
-## 10. Events and consistency
+## 10. События и согласованность
 
 Auth пишет domain mutation и `outbox_events` в одной PostgreSQL transaction, после чего relay публикует в Kafka topic `auth.events.v1`.
 
-Это даёт **at-least-once delivery** на границе producer → Kafka. Consumers должны оставаться idempotent.
+Это даёт **at-least-once delivery** на границе производитель → Kafka. потребители должны оставаться idempotent.
 
-## 11. Security and failure considerations
+## 11. Безопасность и обработка отказов
 
 - Raw password, raw refresh/reset/verification token нельзя логировать.
 - Refresh token хранится только как hash.
@@ -407,15 +407,15 @@ Auth пишет domain mutation и `outbox_events` в одной PostgreSQL tran
 
 ## 12. Related
 
-- [Ingress & API Gateway](../architecture/ingress-api-gateway.md)
+- [Входящий трафик и API Gateway](../architecture/ingress-api-gateway.md)
 - [Profile Service](profile.md)
 - [Kafka architecture](../architecture/kafka-event-architecture.md)
-- [Security architecture](../architecture/security.md)
+- [Архитектура безопасности](../architecture/security.md)
 
 
 ---
 
-## Diagram source files
+## Исходники диаграмм
 
 Эти же диаграммы сохранены отдельно в `.eraserdiagram`, чтобы их можно было редактировать как diagram-as-code:
 

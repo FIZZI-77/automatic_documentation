@@ -1,10 +1,10 @@
-# Ticket Database — Citus
+# База данных Ticket Service на Citus
 
-> **Источник истины:** ветка `test`, commit `b944502fd1fd72ad91ab7a8f06851d90e7a5c19e`. Документация сверена с текущим кодом и Kubernetes manifests.
+> **Источник истины:** ветка `test`, commit `b944502fd1fd72ad91ab7a8f06851d90e7a5c19e`. Документация сверена с текущим кодом и манифестами Kubernetes.
 
-## Ticket Database — Citus
+## База данных Ticket Service на Citus
 
-Ticket вынесен в distributed PostgreSQL topology.
+Ticket вынесен в распределённую топологию PostgreSQL.
 
 Coordinator:
 
@@ -13,14 +13,14 @@ Citus group 0
 Patroni replicas: 3
 ```
 
-Worker Group 1:
+фоновый обработчик Group 1:
 
 ```text
 Citus group 1
 Patroni replicas: 2
 ```
 
-Worker Group 2:
+фоновый обработчик Group 2:
 
 ```text
 Citus group 2
@@ -45,15 +45,15 @@ Base Citus StatefulSet PVC:
 
 per group template.
 
-Coordinator/worker pods используют Patroni API и postgres-exporter.
+Coordinator/фоновый обработчик pods используют Patroni API и postgres-exporter.
 
 ---
 
 
 ---
 
-## Related documentation
+## Связанные разделы
 
 - [Ticket Service](../services/ticket.md)
 - [PostgreSQL Platform](postgresql-platform.md)
-- [Backup & Recovery](backup-recovery.md)
+- [Резервное копирование и восстановление](backup-recovery.md)

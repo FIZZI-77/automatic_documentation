@@ -1,12 +1,12 @@
-# HTTP API Surface
+# HTTP API
 
-> **Источник истины:** ветка `test`, commit `b944502fd1fd72ad91ab7a8f06851d90e7a5c19e`. Документация сверена с текущим кодом и Kubernetes manifests.
+> **Источник истины:** ветка `test`, commit `b944502fd1fd72ad91ab7a8f06851d90e7a5c19e`. Документация сверена с текущим кодом и манифестами Kubernetes.
 
-## API Gateway HTTP Surface
+## HTTP API Gateway
 
-Все группы кроме public Auth, JWKS и health защищены JWT middleware.
+Все группы кроме Публичные методы Auth, JWKS и health защищены JWT middleware.
 
-## Health
+## Проверка состояния
 
 ```text
 GET /health
@@ -14,7 +14,7 @@ GET /livez
 GET /readyz
 ```
 
-## Public Auth
+## Публичные методы Auth
 
 ```text
 POST /auth/register
@@ -26,7 +26,7 @@ POST /auth/reset-password
 GET  /.well-known/jwks.json
 ```
 
-## Private Auth
+## Защищённые методы Auth
 
 ```text
 POST /auth/logout
@@ -36,7 +36,7 @@ POST /auth/change-password
 POST /auth/send-verification-email
 ```
 
-## Tickets
+## Заявки
 
 ```text
 POST /tickets/create
@@ -52,7 +52,7 @@ POST /tickets/reports/create
 POST /tickets/reports/list
 ```
 
-## Ticket Categories
+## Категории заявок
 
 ```text
 POST /ticket-categories/create
@@ -62,7 +62,7 @@ POST /ticket-categories/update
 POST /ticket-categories/delete
 ```
 
-## Departments
+## Подразделения
 
 ```text
 POST /departments/create
@@ -72,7 +72,7 @@ POST /departments/update
 POST /departments/delete
 ```
 
-## Brigades
+## Бригады
 
 ```text
 POST /brigades/create
@@ -88,7 +88,7 @@ POST /brigades/available
 POST /brigades/can-handle-ticket
 ```
 
-## Brigade Members
+## Участники бригад
 
 ```text
 POST /brigade-members/add
@@ -100,7 +100,7 @@ POST /brigade-members/history
 POST /brigade-members/status-history
 ```
 
-## Skills / Brigade Skills
+## Навыки / навыки бригад
 
 ```text
 POST /skills/create
@@ -113,7 +113,7 @@ POST /brigade-skills/remove
 POST /brigade-skills/list
 ```
 
-## Brigade Schedule / Zones
+## Расписание и зоны бригад
 
 ```text
 POST /brigade-schedules/set
@@ -127,7 +127,7 @@ POST /brigade-zones/covers-point
 POST /brigade-zones/find-by-point
 ```
 
-## User Profiles
+## Пользовательские профили
 
 ```text
 POST /user-profiles/create
@@ -138,7 +138,7 @@ POST /user-profiles/list
 POST /user-profiles/update
 ```
 
-## Work Profiles
+## Рабочие профили
 
 ```text
 POST /work-profiles/create
@@ -152,7 +152,7 @@ POST /work-profiles/set-status
 POST /work-profiles/status-history
 ```
 
-## Profile checks / certifications / skills
+## Проверки профилей / сертификаты / навыки
 
 ```text
 POST /profile-checks/resolve-working-department
@@ -180,7 +180,7 @@ POST /work-profile-skills/batch-list-effective
 POST /work-profile-skills/has-skills
 ```
 
-## Location / Geo Zones
+## Location / геозоны
 
 ```text
 POST /locations/record
@@ -221,7 +221,7 @@ POST /dispatch/list
 POST /dispatch/cancel
 ```
 
-## Files
+## Файлы
 
 ```text
 POST /files/uploads/create
@@ -245,7 +245,7 @@ POST /sla/tickets/list
 POST /sla/history/list
 ```
 
-## Notifications
+## Уведомления
 
 ```text
 GET  /notifications/ws
@@ -278,7 +278,7 @@ POST /analytics/tickets/daily
 POST /analytics/assets/summary
 ```
 
-## Reports
+## Отчёты
 
 ```text
 POST /reports/create
@@ -290,7 +290,7 @@ POST /reports/retry
 POST /reports/download-url
 ```
 
-## Assets
+## Объекты инфраструктуры
 
 ```text
 POST /assets/create
@@ -313,7 +313,7 @@ POST /assets/risks/recalculate
 
 ---
 
-## Related documentation
+## Связанные разделы
 
 - [API Gateway](../architecture/ingress-api-gateway.md)
-- [Services Index](../services/README.md)
+- [Индекс сервисов](../services/README.md)

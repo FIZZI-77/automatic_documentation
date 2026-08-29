@@ -1,8 +1,8 @@
-# Suggested SLO Domains
+# Рекомендуемые области SLO
 
-> **Источник истины:** ветка `test`, commit `b944502fd1fd72ad91ab7a8f06851d90e7a5c19e`. Документация сверена с текущим кодом и Kubernetes manifests.
+> **Источник истины:** ветка `test`, commit `b944502fd1fd72ad91ab7a8f06851d90e7a5c19e`. Документация сверена с текущим кодом и манифестами Kubernetes.
 
-## Suggested SLO Domains
+## Рекомендуемые области SLO
 
 ## API Gateway
 - availability;
@@ -14,16 +14,16 @@
 - Preview latency;
 - reservation success;
 - AutoDispatch success;
-- compensation count.
+- Компенсация count.
 
 ## Location
-- telemetry ingestion success;
+- телеметрия ingestion success;
 - freshness ratio;
 - stale/offline brigade ratio;
 - lost-signal detection delay.
 
 ## Kafka
-- consumer lag;
+- потребитель lag;
 - under-replicated partitions;
 - ISR;
 - outbox backlog;
@@ -38,7 +38,7 @@
 
 ## Notification
 - delivery success;
-- retry backlog;
+- повторная попытка backlog;
 - DEAD delivery count;
 - active WebSocket sessions.
 
@@ -47,7 +47,7 @@
 
 ---
 
-## Related documentation
+## Связанные разделы
 
-- [Observability Stack](../observability/README.md)
-- [Reliability & High Availability](../architecture/reliability-ha.md)
+- [Стек наблюдаемости](../observability/README.md)
+- [Отказоустойчивость и высокая доступность](../architecture/reliability-ha.md)

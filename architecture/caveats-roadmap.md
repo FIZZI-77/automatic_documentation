@@ -1,12 +1,12 @@
-# Architecture Caveats & Roadmap
+# Ограничения архитектуры и направления развития
 
-> **Источник истины:** ветка `test`, commit `b944502fd1fd72ad91ab7a8f06851d90e7a5c19e`. Документация сверена с текущим кодом и Kubernetes manifests.
+> **Источник истины:** ветка `test`, commit `b944502fd1fd72ad91ab7a8f06851d90e7a5c19e`. Документация сверена с текущим кодом и манифестами Kubernetes.
 
-## Known Architecture Caveats
+## Известные ограничения архитектуры
 
 Этот раздел отделяет фактическую implementation от красивой target diagram.
 
-## Old communication docs partially stale
+## Старая документация по взаимодействиям частично устарела
 
 Старые docs показывают direct calls:
 
@@ -17,63 +17,63 @@ Routing -> Location/Brigade
 
 Current code их не создаёт.
 
-## Kubernetes root README partially predates HA work
+## Корневой Kubernetes README частично устарел относительно HA-реализации
 
-`k8s/README.md` всё ещё называет Patroni/Istio/Citus будущим развитием, но current branch уже содержит production HA overlay и mesh manifests.
+`k8s/README.md` всё ещё называет Patroni/Istio/Citus будущим развитием, но current branch уже содержит production HA overlay и mesh манифесты.
 
-Current source of truth для production topology:
+Current Источник истины для production topology:
 - `k8s/overlays/prod`;
 - `k8s/mesh`;
 - application code.
 
-## Istio ingress separate
+## Istio Ingress разворачивается отдельно
 
 Prod aggregate включает policies, но не ingress resources.
 
-## Kiali separate
+## Kiali устанавливается отдельно
 
 Kiali values есть, но prod aggregate его автоматически не ставит.
 
-## ELK separate
+## ELK подключается отдельно
 
-Logging manifests есть, но prod Kustomization сейчас их не включает.
+Logging манифесты есть, но prod Kustomization сейчас их не включает.
 
-## Observability retention incomplete
+## Долговременное хранение данных наблюдаемости пока не завершено
 
-Prometheus/Grafana/Jaeger current storage не следует считать production incident archive.
+Prometheus/Grafana/Jaeger current Хранилище не следует считать production incident archive.
 
-## Environment labels stale
+## Метки окружения требуют актуализации
 
-Base telemetry/logging configs используют `local-ha` / `automatic-system-local`.
+Base телеметрия/logging configs используют `local-ha` / `automatic-system-local`.
 
-## Stateless HA incomplete
+## HA для stateless-сервисов реализована не полностью
 
 API Gateway имеет полноценные HPA/PDB/topology-spread настройки.
 
-Остальные backend Deployments пока не получают одинаковый HA baseline.
+Остальные серверная часть Deployments пока не получают одинаковый HA baseline.
 
-## ClickHouse not HA
+## ClickHouse пока не имеет HA-топологии
 
 Current deployment не реализует Keeper + replicated shards.
 
-## MinIO not distributed HA
+## MinIO пока не работает в распределённой HA-конфигурации
 
 MinIO является потенциальным single stateful dependency для files/backups.
 
-## Istio service identity not enforced
+## Изоляция сервисных идентификаторов Istio пока не принудительная
 
 AuthorizationPolicy остаётся AUDIT до per-service ServiceAccounts.
 
 ---
 
-## Recommended Production Hardening
+## Рекомендуемое усиление production-конфигурации
 
 1. Отдельный Kubernetes ServiceAccount для каждого service.
-2. Istio AuthorizationPolicy enforcement по SPIFFE identities.
-3. HPA/PDB/topology spread для critical backend Deployments.
-4. Production persistent observability storage.
+2. Istio AuthorizationPolicy Принудительное применение по SPIFFE identities.
+3. HPA/PDB/Распределение pods по топологии для critical серверная часть Deployments.
+4. Production persistent observability Хранилище.
 5. Отдельный prod observability overlay.
-6. Включить logging stack в prod или вынести logs во внешний backend.
+6. Включить стек централизованных логов в prod или вынести logs во внешний серверная часть.
 7. Distributed MinIO или external S3.
 8. ClickHouse Keeper + replicated topology при подтверждённой нагрузке.
 9. Регулярные restore drills Platform/PostgreSQL/Citus.
@@ -94,8 +94,8 @@ AuthorizationPolicy остаётся AUDIT до per-service ServiceAccounts.
 
 ---
 
-## Related documentation
+## Связанные разделы
 
 - [Production Hardening](../operations/production-hardening.md)
 - [Observability Caveats](../observability/production-caveats.md)
-- [Documentation Maintenance](../operations/documentation-maintenance.md)
+- [Documentation Обслуживание](../operations/documentation-maintenance.md)

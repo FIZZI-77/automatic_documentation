@@ -1,8 +1,8 @@
-# Eraser Import / Git Sync Guide
+# Импорт в Eraser и Git Sync
 
 Документация предназначена для хранения в GitHub и чтения/редактирования через Eraser Git Sync.
 
-## 1. Put the docs into the repository
+## 1. Размещение документации в репозитории
 
 Распакуйте ZIP так, чтобы в repository root появилась:
 
@@ -12,7 +12,7 @@ docs/
 
 Commit/push эти файлы в branch, из которой Eraser выполняет Pull.
 
-## 2. Markdown pages
+## 2. Markdown-страницы
 
 Главная точка входа:
 
@@ -26,7 +26,7 @@ Detailed service pages:
 docs/services/*.md
 ```
 
-## 3. Embedded diagrams
+## 3. Встроенные диаграммы
 
 Service pages содержат Eraser diagram-as-code fenced blocks:
 
@@ -47,7 +47,7 @@ Eraser поддерживает diagram code blocks в Document model. При с
 docs/diagrams/*.eraserdiagram
 ```
 
-## 4. If Git Pull displays a diagram block as code
+## 4. Если после Git Pull диаграмма отображается как код
 
 Это не потеря данных. Есть два варианта:
 
@@ -56,7 +56,7 @@ docs/diagrams/*.eraserdiagram
 
 `.eraserdiagram` содержит тип diagram в первой строке.
 
-## 5. Recommended page organization in Eraser
+## 5. Рекомендуемая организация страниц в Eraser
 
 Используйте режим `Both`:
 
@@ -75,7 +75,7 @@ Document | Both | Canvas
 - main architecture;
 - крупные sequence/ER diagrams.
 
-## 6. Recommended source-of-truth order
+## 6. Рекомендуемый порядок работы
 
 При изменении architecture:
 

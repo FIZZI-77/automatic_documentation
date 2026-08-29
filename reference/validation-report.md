@@ -1,8 +1,8 @@
-# Detailed Documentation Validation Report
+# Отчёт проверки подробной документации
 
 Generated for the Eraser/GitHub documentation package.
 
-## Package statistics
+## Статистика пакета
 
 - Markdown documents: **51**
 - Detailed service documents: **15**
@@ -11,14 +11,14 @@ Generated for the Eraser/GitHub documentation package.
 - Broken relative links: **0**
 - Invalid `.eraserdiagram` headers: **0**
 
-## Diagram source types
+## Типы исходников диаграмм
 
 - `cloud-architecture-diagram`: **1**
 - `entity-relationship-diagram`: **15**
 - `flow-chart`: **2**
 - `sequence-diagram`: **26**
 
-## Detailed service page sizes
+## Размеры подробных страниц сервисов
 
 | Service | Lines |
 |---|---:|
@@ -38,10 +38,10 @@ Generated for the Eraser/GitHub documentation package.
 | `sla` | 377 |
 | `ticket` | 459 |
 
-## Link validation
+## Проверка ссылок
 
 All checked relative Markdown and `.eraserdiagram` links resolve successfully.
 
-## Eraser source validation
+## Проверка исходников Eraser
 
 All editable diagram sources begin with a supported Eraser diagram type declaration.

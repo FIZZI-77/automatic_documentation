@@ -1,11 +1,11 @@
-# Event Catalog
+# Каталог событий
 
-## Active producer topics
+## Topics с активными производителями
 
-| Producer | Topic | Delivery pattern | Main consumers |
+| производитель | Topic | Delivery pattern | Main потребители |
 |---|---|---|---|
-| Auth | `auth.events.v1` | PostgreSQL Transactional Outbox | configured audit/analytics/notification consumers as applicable |
-| Profile | `profiles.events.v1` | Transactional Outbox | Brigade projection |
+| Auth | `auth.events.v1` | PostgreSQL Transactional Outbox | configured audit/analytics/notification потребители as applicable |
+| Profile | `profiles.events.v1` | Transactional Outbox | Brigade проекция |
 | Department | `departments.events.v1` | Transactional Outbox | Notification/Audit/Analytics as configured |
 | Brigade | `brigades.events.v1` | Transactional Outbox | Notification/Audit/Analytics |
 | Ticket | `tickets.events.v1` | Transactional Outbox | Brigade, Routing, SLA, Report, Notification, Analytics, Audit |
@@ -13,16 +13,16 @@
 | Routing | `routing.events.v1` | Transactional Outbox | Brigade, Ticket, Notification, Audit/Analytics |
 | SLA | `sla.events.v1` | Transactional Outbox | Notification, Analytics, Audit |
 | Report | `reports.events.v1` | Transactional Outbox | Ticket, Notification/Audit/Analytics |
-| Asset | `assets.events.v1` | Transactional Outbox | Analytics/Audit and configured consumers |
+| Asset | `assets.events.v1` | Transactional Outbox | Analytics/Audit and configured потребители |
 
-## Topics present in integration configuration but without confirmed current producer wiring
+## Topics в конфигурации интеграций без подтверждённого активного производителя
 
 - `dispatch.events.v1`
 - `files.events.v1`
 
-Do not document these as guaranteed active producers until their service bootstrap contains producer/outbox wiring.
+Do not document these as guaranteed active производители until their service bootstrap contains производитель/outbox wiring.
 
-## Consumer-side dedup structures
+## Структуры дедупликации на стороне потребителя
 
 - Brigade: `inbox_events`, `routing_inbox_events`, `ticket_inbox_events`
 - Ticket: `routing_inbox_events`, `completion_report_inbox`
@@ -32,11 +32,11 @@ Do not document these as guaranteed active producers until their service bootstr
 - Audit: `UNIQUE(topic,event_id)`
 - Analytics: `ReplacingMergeTree(version)` keyed by `(topic,event_id)`
 
-## Retry / DLQ
+## Повторные попытки / DLQ
 
 Repository topic initialization creates `.retry` and `.dlq` variants for:
 - `profiles.events.v1`
 - `tickets.events.v1`
 - `routing.events.v1`
 
-See [Kafka Architecture](../architecture/kafka-event-architecture.md).
+See [Архитектура Kafka](../architecture/kafka-event-architecture.md).

@@ -1,6 +1,6 @@
 # CI/CD
 
-> **Источник истины:** ветка `test`, commit `b944502fd1fd72ad91ab7a8f06851d90e7a5c19e`. Документация сверена с текущим кодом и Kubernetes manifests.
+> **Источник истины:** ветка `test`, commit `b944502fd1fd72ad91ab7a8f06851d90e7a5c19e`. Документация сверена с текущим кодом и манифестами Kubernetes.
 
 ## CI/CD
 
@@ -10,7 +10,7 @@ Workflow:
 .github/workflows/ci.yml
 ```
 
-CI quality gates для Go:
+CI проверки качества для Go:
 - `gofmt`;
 - `go vet`;
 - `go test -race`.
@@ -24,7 +24,7 @@ CI quality gates для Go:
 - migrator images;
 - ClickHouse init image.
 
-Registry:
+Реестр объектов:
 
 ```text
 ghcr.io/fizzi-77/
@@ -36,7 +36,7 @@ Immutable tag:
 sha-<commit-sha>
 ```
 
-Feature branches deployment target:
+Feature branches среда развёртывания:
 
 ```text
 development
@@ -73,7 +73,7 @@ GitHub Environments предоставляют:
 - `JWT_PRIVATE_KEY_B64`;
 - `JWT_PUBLIC_KEY_B64`.
 
-Current promotion model rebuilds images для production commit.
+Текущая модель продвижения релиза rebuilds images для production commit.
 
 Следующий maturity step:
 
@@ -88,7 +88,7 @@ promote exact same digest
 
 ---
 
-## Related documentation
+## Связанные разделы
 
-- [Kubernetes Production Architecture](../architecture/kubernetes-production.md)
+- [Production-архитектура Kubernetes](../architecture/kubernetes-production.md)
 - [Production Hardening](production-hardening.md)

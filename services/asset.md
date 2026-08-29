@@ -1,39 +1,39 @@
-# Asset Service — Detailed Design
+# Asset Service — Подробное устройство
 
-> **Source of truth:** `test` @ `b944502fd1fd72ad91ab7a8f06851d90e7a5c19e`. Страница сверена с текущими models/service/repository/migrations и runtime wiring.
+> **Источник истины:** `test` @ `b944502fd1fd72ad91ab7a8f06851d90e7a5c19e`. Страница сверена с текущими моделями, сервисной логикой, репозиториями данных, миграциями и фактической конфигурацией зависимостей при запуске.
 
 
-## Source layout
+## Структура исходного кода
 
-Основные source-of-truth файлы этого bounded context:
+Основные файлы, определяющие реализацию этого доменного контекста:
 
 ```text
 Asset_Service/
-├── models/                 domain structures, enums, input/result DTO
-├── src/core/service/       business/application logic
-├── src/core/repository/    persistence queries and transactional operations
-├── src/core/handler/       gRPC transport mapping (если выделен отдельной папкой)
-├── src/cmd/server/         bootstrap, dependencies, workers/consumers
+├── models/                 доменные структуры, enum и входные/выходные DTO
+├── src/core/service/       бизнес- и прикладная логика
+├── src/core/repository/    запросы к хранилищу и транзакционные операции
+├── src/core/handler/       преобразование gRPC-транспорта (если выделен отдельной папкой)
+├── src/cmd/server/         инициализация, зависимости, фоновые обработчики/потребители
 └── scheme/                 SQL/ClickHouse migrations
 ```
 
-При расхождении старого README с реализацией приоритет имеют `models`, `src/core/service`, runtime wiring в `src/cmd/server` и `scheme`.
+Если старый README расходится с реализацией, приоритет имеют `models`, `src/core/service`, фактическое подключение зависимостей при запуске в `src/cmd/server` и `scheme`.
 
-## 1. Responsibility
+## 1. Назначение и зона ответственности
 
-Asset Service — реестр физических объектов городской инфраструктуры + operational history + explainable failure-risk model.
+Asset Service — сервис учёта физических объектов городской инфраструктуры, их эксплуатационной истории и расчёта объяснимого риска отказа.
 
-Он объединяет четыре связанные подмодели:
-1. **Registry** — что за объект и где он находится.
-2. **Operational history** — incidents/repairs/inspections.
-3. **Maintenance** — preventive plans.
-4. **Risk** — explainable prediction на 90 дней.
+Он объединяет четыре связанные части предметной области:
+1. **Реестр объектов** — что за объект и где он находится.
+2. **Эксплуатационная история** — инциденты / ремонты / осмотры.
+3. **Обслуживание** — планы профилактического обслуживания.
+4. **Риск** — объяснимый прогноз на 90 дней.
 
-Ticket может ссылаться на Asset через `asset_id`, но lifecycle Ticket и Asset остаются независимыми bounded contexts.
+Ticket может ссылаться на Asset через `asset_id`, но жизненный цикл Ticket и Asset остаются независимыми доменными контекстами.
 
-## 2. Asset statuses
+## 2. Статусы Asset
 
-Go model:
+Модель в Go:
 
 ```text
 PLANNED
@@ -44,7 +44,7 @@ NEEDS_REPLACEMENT
 DECOMMISSIONED
 ```
 
-Risk:
+Риск:
 
 ```text
 LOW
@@ -53,7 +53,7 @@ HIGH
 CRITICAL
 ```
 
-## 3. Database model
+## 3. Модель данных
 
 ```entity-relationship-diagram
 notation crows-feet
@@ -137,57 +137,57 @@ assets.id < failure_predictions.asset_id
 
 ### `assets`
 
-Master registry городской инфраструктуры.
+Основной реестр городской инфраструктуры.
 
 | Поле | Тип | Ограничения / default | Зачем нужно |
 | --- | --- | --- | --- |
-| `id` | `UUID` | PK, gen_random_uuid() | Internal asset ID. |
-| `external_id` | `TEXT` | NULL, UNIQUE | ID из внешнего реестра/legacy system. |
-| `department_id` | `UUID` | NOT NULL | Logical owner Department. |
-| `type` | `TEXT` | NOT NULL | Тип объекта: инфраструктурная category. |
-| `name` | `TEXT` | NOT NULL | Название/label. |
-| `address` | `TEXT` | default `''` | Postal/human address. |
-| `district` | `TEXT` | default `''` | District dimension для поиска/analytics. |
-| `municipality` | `TEXT` | default `''` | Municipality dimension. |
-| `geometry` | `geometry(Geometry,4326)` | NOT NULL | PostGIS geometry; может быть point/line/polygon в зависимости asset type. |
-| `status` | `TEXT` | default ACTIVE | Operational lifecycle. |
+| `id` | `UUID` | PK, gen_random_uuid() | Внутренний идентификатор объекта. |
+| `external_id` | `TEXT` | NULL, UNIQUE | ID из внешнего реестра/унаследованной системы. |
+| `department_id` | `UUID` | NOT NULL | Логический владелец Department. |
+| `type` | `TEXT` | NOT NULL | Тип объекта: категория инфраструктурного объекта. |
+| `name` | `TEXT` | NOT NULL | Отображаемое название. |
+| `address` | `TEXT` | default `''` | Почтовый адрес в человекочитаемом виде. |
+| `district` | `TEXT` | default `''` | Район; используется для поиска и аналитики. |
+| `municipality` | `TEXT` | default `''` | Муниципальное образование; используется как аналитический признак. |
+| `geometry` | `geometry(Geometry,4326)` | NOT NULL | Геометрия PostGIS; может быть точкой, линией или полигоном в зависимости от типа объекта. |
+| `status` | `TEXT` | default ACTIVE | Эксплуатационный жизненный цикл. |
 | `model` | `TEXT` | default `''` | Модель оборудования. |
 | `serial_number` | `TEXT` | default `''` | Серийный номер. |
-| `installation_year` | `INT` | NULL | Используется risk model age/service-life ratio. |
+| `installation_year` | `INT` | NULL | Используется в расчёте отношения возраста к нормативному сроку службы. |
 | `service_life_years` | `INT` | NULL | Нормативный срок службы. |
 | `warranty_until` | `TIMESTAMPTZ` | NULL | Гарантийная дата. |
-| `owner` | `TEXT` | default `''` | Юридический/операционный owner. |
+| `owner` | `TEXT` | default `''` | Юридический или эксплуатационный владелец. |
 | `service_organization` | `TEXT` | default `''` | Обслуживающая организация. |
 | `contractor` | `TEXT` | default `''` | Текущий подрядчик. |
-| `inspection_interval_days` | `INT` | default 365 | Норматив inspection cadence. |
+| `inspection_interval_days` | `INT` | default 365 | Нормативный интервал между осмотрами. |
 | `response_norm_minutes` | `INT` | default 60 | Норматив реакции. |
 | `repair_norm_minutes` | `INT` | default 1440 | Норматив ремонта. |
-| `criticality` | `DOUBLE PRECISION` | default 0.5 | 0..1 application-level validation; вес риска. |
-| `risk_score` | `DOUBLE PRECISION` | default 0 | Последний calculated score 0..100. |
-| `risk_level` | `TEXT` | default LOW | `LOW\|MEDIUM\|HIGH\|CRITICAL` по service model. |
-| `last_repair_at` | `TIMESTAMPTZ` | NULL | Последний завершённый repair. |
-| `next_inspection_at` | `TIMESTAMPTZ` | NULL | Следующая planned inspection. |
-| `created_at` | `TIMESTAMPTZ` | default now() | Время создания записи; используется для аудита, сортировки и retention/query patterns. |
+| `criticality` | `DOUBLE PRECISION` | default 0.5 | 0..1 проверяется на уровне приложения; вес риска. |
+| `risk_score` | `DOUBLE PRECISION` | default 0 | Последний рассчитанный балл 0..100. |
+| `risk_level` | `TEXT` | default LOW | `LOW\|MEDIUM\|HIGH\|CRITICAL` согласно модели сервиса. |
+| `last_repair_at` | `TIMESTAMPTZ` | NULL | Дата последнего завершённого ремонта. |
+| `next_inspection_at` | `TIMESTAMPTZ` | NULL | Дата следующего планового осмотра. |
+| `created_at` | `TIMESTAMPTZ` | default now() | Время создания записи; используется для аудита, сортировки и политик хранения и типовых запросов. |
 | `updated_at` | `TIMESTAMPTZ` | default now() | Время последнего изменения записи. |
 
-**Индексы и query patterns**
+**Индексы и типовые запросы**
 
-- GiST(`geometry`) — spatial nearby/intersection queries.
-- `(department_id,type,status,risk_level)` — operational filters.
+- GiST(`geometry`) — пространственные запросы поиска ближайших объектов и пересечений.
+- `(department_id,type,status,risk_level)` — эксплуатационные фильтры.
 
 ### `asset_status_history`
 
-История lifecycle status.
+История изменения эксплуатационного статуса.
 
 | Поле | Тип | Ограничения / default | Зачем нужно |
 | --- | --- | --- | --- |
-| `id` | `UUID` | PK | Primary key сущности. |
+| `id` | `UUID` | PK | Первичный ключ сущности. |
 | `asset_id` | `UUID` | FK → assets | Идентификатор связанной сущности. |
 | `old_status` | `TEXT` | NULL |  |
 | `new_status` | `TEXT` | NOT NULL |  |
 | `reason` | `TEXT` | NOT NULL |  |
 | `changed_by` | `UUID` | NOT NULL |  |
-| `created_at` | `TIMESTAMPTZ` | default now() | Время создания записи; используется для аудита, сортировки и retention/query patterns. |
+| `created_at` | `TIMESTAMPTZ` | default now() | Время создания записи; используется для аудита, сортировки и политик хранения и типовых запросов. |
 
 ### `asset_incidents`
 
@@ -195,15 +195,15 @@ Master registry городской инфраструктуры.
 
 | Поле | Тип | Ограничения / default | Зачем нужно |
 | --- | --- | --- | --- |
-| `id` | `UUID` | PK | Primary key сущности. |
+| `id` | `UUID` | PK | Первичный ключ сущности. |
 | `asset_id` | `UUID` | FK → assets | Идентификатор связанной сущности. |
-| `ticket_id` | `UUID` | NULL | Optional link на Ticket. |
+| `ticket_id` | `UUID` | NULL | Необязательная логическая ссылка на Ticket. |
 | `failure_type` | `TEXT` | NOT NULL | Классификация отказа. |
 | `description` | `TEXT` | NOT NULL |  |
-| `source` | `TEXT` | NOT NULL | Откуда получен incident. |
+| `source` | `TEXT` | NOT NULL | Источник, из которого получена информация об инциденте. |
 | `priority` | `TEXT` | NOT NULL |  |
-| `repeated` | `BOOL` | default false | Признак повторного failure, влияет на risk. |
-| `occurred_at` | `TIMESTAMPTZ` | NOT NULL | Timestamp доменного события/изменения состояния. |
+| `repeated` | `BOOL` | default false | Признак повторного отказа; влияет на итоговый риск. |
+| `occurred_at` | `TIMESTAMPTZ` | NOT NULL | Метка времени доменного события или изменения состояния. |
 
 ### `asset_repairs`
 
@@ -211,15 +211,15 @@ Master registry городской инфраструктуры.
 
 | Поле | Тип | Ограничения / default | Зачем нужно |
 | --- | --- | --- | --- |
-| `id` | `UUID` | PK | Primary key сущности. |
+| `id` | `UUID` | PK | Первичный ключ сущности. |
 | `asset_id` | `UUID` | FK → assets | Идентификатор связанной сущности. |
-| `incident_id` | `UUID` | NULL | Logical/local incident link; migration не объявляет FK. |
+| `incident_id` | `UUID` | NULL | Локальная логическая ссылка на инцидент; миграция не объявляет внешний ключ. |
 | `ticket_id` | `UUID` | NULL | Логическая ссылка на Ticket Service либо локальный FK внутри Ticket domain. |
 | `brigade_id` | `UUID` | NULL | Логическая ссылка на Brigade Service либо локальный FK, если таблица принадлежит Brigade Service. |
 | `description` | `TEXT` | NOT NULL |  |
 | `replaced_components` | `TEXT` | NOT NULL | Что заменено. |
 | `duration_minutes` | `INT` | NOT NULL | Фактическая длительность. |
-| `completed_at` | `TIMESTAMPTZ` | NOT NULL | Timestamp доменного события/изменения состояния. |
+| `completed_at` | `TIMESTAMPTZ` | NOT NULL | Метка времени доменного события или изменения состояния. |
 
 ### `asset_inspections`
 
@@ -227,87 +227,87 @@ Master registry городской инфраструктуры.
 
 | Поле | Тип | Ограничения / default | Зачем нужно |
 | --- | --- | --- | --- |
-| `id` | `UUID` | PK | Primary key сущности. |
+| `id` | `UUID` | PK | Первичный ключ сущности. |
 | `asset_id` | `UUID` | FK → assets | Идентификатор связанной сущности. |
 | `inspector_user_id` | `UUID` | NOT NULL | Идентификатор связанной сущности. |
 | `kind` | `TEXT` | NOT NULL |  |
 | `result` | `TEXT` | NOT NULL |  |
 | `defect_found` | `BOOL` | NOT NULL | Булевый флаг состояния/поведения. |
-| `condition_score` | `DOUBLE PRECISION` | NOT NULL; app validates 0..1 | Последняя condition component risk model. |
+| `condition_score` | `DOUBLE PRECISION` | NOT NULL; приложение проверяет диапазон 0..1 | Последняя оценка технического состояния; используется при расчёте риска. |
 | `recommendation` | `TEXT` | NOT NULL |  |
-| `inspected_at` | `TIMESTAMPTZ` | NOT NULL | Timestamp доменного события/изменения состояния. |
+| `inspected_at` | `TIMESTAMPTZ` | NOT NULL | Метка времени доменного события или изменения состояния. |
 
 ### `maintenance_plans`
 
-Recurring preventive maintenance plans.
+Recurring preventive Обслуживание plans.
 
 | Поле | Тип | Ограничения / default | Зачем нужно |
 | --- | --- | --- | --- |
-| `id` | `UUID` | PK | Primary key сущности. |
+| `id` | `UUID` | PK | Первичный ключ сущности. |
 | `asset_id` | `UUID` | FK → assets | Идентификатор связанной сущности. |
 | `kind` | `TEXT` | NOT NULL |  |
 | `interval_days` | `INT` | NOT NULL; service requires >0 |  |
-| `next_due_at` | `TIMESTAMPTZ` | NOT NULL | Timestamp доменного события/изменения состояния. |
+| `next_due_at` | `TIMESTAMPTZ` | NOT NULL | Метка времени доменного события или изменения состояния. |
 | `active` | `BOOL` | default true | Булевый флаг состояния/поведения. |
-| `last_completed_at` | `TIMESTAMPTZ` | NULL | Timestamp доменного события/изменения состояния. |
+| `last_completed_at` | `TIMESTAMPTZ` | NULL | Метка времени доменного события или изменения состояния. |
 
-**Индексы и query patterns**
+**Индексы и типовые запросы**
 
 - UNIQUE `(asset_id,kind)` — один plan данного типа на asset.
 
 ### `failure_predictions`
 
-История/records объяснимого risk calculation.
+История/records объяснимого Риск calculation.
 
 | Поле | Тип | Ограничения / default | Зачем нужно |
 | --- | --- | --- | --- |
-| `id` | `UUID` | PK | Primary key сущности. |
+| `id` | `UUID` | PK | Первичный ключ сущности. |
 | `asset_id` | `UUID` | FK → assets | Идентификатор связанной сущности. |
 | `risk_score` | `DOUBLE PRECISION` | NOT NULL | 0..100 calculated score. |
 | `risk_level` | `TEXT` | NOT NULL |  |
 | `failure_probability_90d` | `DOUBLE PRECISION` | NOT NULL | Derived probability for 90-day horizon. |
 | `factors` | `JSONB` | NOT NULL | Human-readable factors/feature explanations. |
 | `recommended_action` | `TEXT` | NOT NULL | Operational recommendation. |
-| `calculated_at` | `TIMESTAMPTZ` | default now() | Timestamp доменного события/изменения состояния. |
+| `calculated_at` | `TIMESTAMPTZ` | default now() | Метка времени доменного события или изменения состояния. |
 
 ### `outbox_events`
 
-Asset domain event outbox.
+Outbox доменных событий Asset.
 
 | Поле | Тип | Ограничения / default | Зачем нужно |
 | --- | --- | --- | --- |
-| `id` | `UUID` | PK | Primary key сущности. |
+| `id` | `UUID` | PK | Первичный ключ сущности. |
 | `aggregate_id` | `UUID` | NOT NULL | Идентификатор связанной сущности. |
 | `event_type` | `TEXT` | NOT NULL | Тип доменного/интеграционного события. |
-| `payload` | `JSONB` | NOT NULL | Сериализованное тело события; JSONB позволяет сохранять event contract без жёсткой табличной схемы. |
-| `status` | `TEXT` | default PENDING | Текущее состояние сущности/процесса; допустимые значения ограничиваются доменной state machine. |
-| `attempts` | `INT` | default 0 | Количество попыток обработки/доставки; используется retry/backoff логикой. |
-| `next_attempt_at` | `TIMESTAMPTZ` | default now() | Не раньше какого момента worker может повторить обработку. |
-| `locked_at` | `TIMESTAMPTZ` | NULL | Время захвата записи worker-ом; помогает координировать конкурентных consumers/workers. |
+| `payload` | `JSONB` | NOT NULL | Сериализованное тело события; JSONB позволяет сохранять контракт события без жёсткой табличной схемы. |
+| `status` | `TEXT` | default PENDING | Текущее состояние сущности/процесса; допустимые значения ограничиваются доменной машиной состояний. |
+| `attempts` | `INT` | default 0 | Количество попыток обработки/доставки; используется повторных попыток с задержкой логикой. |
+| `next_attempt_at` | `TIMESTAMPTZ` | default now() | Не раньше какого момента фоновый обработчик может повторить обработку. |
+| `locked_at` | `TIMESTAMPTZ` | NULL | Время захвата записи фоновый обработчик-ом; помогает координировать конкурентных потребители/фоновые обработчики. |
 | `sent_at` | `TIMESTAMPTZ` | NULL | Время успешной публикации/доставки. |
-| `last_error` | `TEXT` | NULL | Последняя техническая ошибка; нужна для диагностики и retry policy. |
-| `created_at` | `TIMESTAMPTZ` | default now() | Время создания записи; используется для аудита, сортировки и retention/query patterns. |
+| `last_error` | `TEXT` | NULL | Последняя техническая ошибка; нужна для диагностики и политики повторных попыток. |
+| `created_at` | `TIMESTAMPTZ` | default now() | Время создания записи; используется для аудита, сортировки и политик хранения и типовых запросов. |
 
 
-## 4. Service methods
+## 4. Методы сервиса
 
 | Метод | Назначение |
 | --- | --- |
-| `Create` | Создаёт asset с geometry/ownership/criticality. |
-| `Get` / `List` | Read и filtered registry. |
-| `Update` | Patch name/address/geometry/contractor/criticality. |
-| `ChangeStatus` | Lifecycle transition + history. |
+| `Create` | Создаёт asset с geometry/владение данными/Критичность объекта. |
+| `Get` / `List` | Read и filtered Реестр объектов. |
+| `Update` | Patch name/address/geometry/contractor/Критичность объекта. |
+| `ChangeStatus` | жизненный цикл transition + history. |
 | `Nearby` | PostGIS nearby query. |
-| `Incident` | Пишет incident и пересчитывает risk. |
-| `Repair` | Пишет repair и пересчитывает risk. |
-| `Inspection` | Пишет inspection и пересчитывает risk. |
-| `CreatePlan` | Создаёт preventive maintenance plan. |
+| `Incident` | Пишет incident и пересчитывает Риск. |
+| `Repair` | Пишет repair и пересчитывает Риск. |
+| `Inspection` | Пишет inspection и пересчитывает Риск. |
+| `CreatePlan` | Создаёт preventive Обслуживание plan. |
 | `Due` | Список due plans. |
 | `Prediction` | Current prediction; при отсутствии рассчитывает. |
-| `Recalculate` | Bulk risk recalculation по department/all assets. |
+| `Recalculate` | Bulk Риск recalculation по department/all assets. |
 
 
-## 5. Geo model
+## 5. Географическая модель
 
 `assets.geometry` использует generic PostGIS `geometry(Geometry,4326)`, а не только Point.
 
@@ -318,24 +318,24 @@ Asset domain event outbox.
 
 GiST index поддерживает nearby/spatial filtering.
 
-## 6. Risk recalculation flow
+## 6. Процесс пересчёта риска
 
 ```sequence-diagram
 typeface clean
 autoNumber on
-Operator [icon: user] > Gateway [icon: gateway]: Record incident/repair/inspection
-Gateway > Asset [icon: building-2]: domain command
-Asset > PostgreSQL [icon: postgresql]: persist operational fact
-Asset > PostgreSQL: query RiskFacts(last 90d, age, inspection, condition)
-Asset > Asset: calculate explainable score
-Asset > PostgreSQL: save failure_prediction + asset risk snapshot
-Asset > PostgreSQL: append outbox event
-Asset > Gateway: domain record + prediction
+Operator [icon: user] > Gateway [icon: gateway]: Зарегистрировать инцидент / ремонт / осмотр
+Gateway > Asset [icon: building-2]: доменная команда
+Asset > PostgreSQL [icon: postgresql]: сохранить эксплуатационный факт
+Asset > PostgreSQL: получить данные риска за 90 дней, возраст и состояние
+Asset > Asset: рассчитать объяснимый балл риска
+Asset > PostgreSQL: сохранить прогноз отказа и текущий риск объекта
+Asset > PostgreSQL: создать событие в outbox
+Asset > Gateway: доменная запись и прогноз
 Asset --> Kafka [icon: kafka]: assets.events.v1
 ```
 
 
-Risk пересчитывается после:
+Риск пересчитывается после:
 - incident;
 - repair;
 - inspection;
@@ -343,19 +343,19 @@ Risk пересчитывается после:
 
 То есть prediction является materialized derived state, а не static field, введённым operator-ом.
 
-## 7. Risk formula from current code
+## 7. Формула расчёта риска в текущем коде
 
 Current `calculate` logic формирует score из нескольких explainable components.
 
-### Criticality
+### Критичность объекта
 
 ```text
 criticality * 20
 ```
 
-При `criticality=1` объект получает 20 risk points только за важность.
+При `criticality=1` объект получает 20 баллов риска только за важность.
 
-### Age vs service life
+### Возраст относительно нормативного срока службы
 
 Если заданы installation year + service life:
 
@@ -370,21 +370,21 @@ contribution = min(25, age_ratio * 25)
 "service life is nearly exhausted"
 ```
 
-### Incidents in last 90 days
+### Инциденты за последние 90 дней
 
 ```text
 min(25, incidents90 * 7 + repeat90 * 5)
 ```
 
-Повторные failures дополнительно объясняются factor-ом.
+Повторные отказы дополнительно объясняются factor-ом.
 
-### Overdue inspection
+### Просроченный осмотр
 
 ```text
 min(15, days_inspection_overdue / 10)
 ```
 
-### Latest condition
+### Последняя оценка технического состояния
 
 Если есть condition score:
 
@@ -392,15 +392,15 @@ min(15, days_inspection_overdue / 10)
 (1 - condition) * 15
 ```
 
-При condition < 0.5 добавляется factor poor condition.
+При condition < 0.5 добавляется factor неудовлетворительное техническое состояние.
 
-### Final
+### Итоговый расчёт
 
 ```text
 score = min(100, round(score, 1 decimal))
 ```
 
-Risk level:
+Риск level:
 - `<35` LOW;
 - `35..59.9` MEDIUM;
 - `60..74.9` HIGH;
@@ -414,19 +414,19 @@ P(90d) = 1 - exp(-score/55)
 
 результат переводится в percent и округляется.
 
-Это **explainable heuristic model**, а не ML. Для текущего проекта это плюс: dispatcher/engineer может понять, почему asset получил высокий risk.
+Это **объяснимая эвристическая модель**, а не машинное обучение. Диспетчер или инженер может увидеть, какие факторы привели объект к высокому уровню риска.
 
-## 8. Recommended actions
+## 8. Рекомендуемые действия
 
 Code возвращает action:
-- LOW: normal scheduled maintenance;
-- MEDIUM: shorten inspection interval;
-- HIGH: priority inspection and preventive repair;
-- CRITICAL: immediate inspection and replacement planning.
+- LOW: обычное плановое обслуживание;
+- MEDIUM: сократить интервал между осмотрами;
+- HIGH: приоритетный осмотр и профилактический ремонт;
+- CRITICAL: немедленный осмотр и планирование замены объекта.
 
-Это делает prediction actionable, а не просто числом.
+Это делает прогноз пригодным для принятия практического решения, а не просто числом.
 
-## 9. Eventing
+## 9. Событийное взаимодействие
 
 Asset публикует:
 
@@ -436,9 +436,9 @@ assets.events.v1
 
 через outbox после эксплуатационных events.
 
-Analytics consumes asset domain events и строит summary/breakdowns.
+Analytics consumes asset domain events и строит сводные показатели и разбивки.
 
-## 10. Data ownership
+## 10. Владение данными
 
 Logical references:
 - `department_id` → Department;
@@ -448,13 +448,13 @@ Logical references:
 
 Они не являются cross-service DB foreign keys.
 
-## 11. Maintenance plan semantics
+## 11. Логика планов обслуживания
 
-`UNIQUE(asset_id,kind)` предотвращает duplicate recurring plan одного типа.
+`UNIQUE(asset_id,kind)` предотвращает дублирующийся повторяющийся план одного типа.
 
-`next_due_at` позволяет indexed scheduler/query (в текущей migration отдельный index не виден; при большой таблице он станет полезен).
+`next_due_at` позволяет эффективный запрос планировщика по индексу (в текущей migration отдельный index не виден; при большой таблице он станет полезен).
 
-## 12. Current schema hardening opportunities
+## 12. Возможности усиления ограничений схемы БД
 
 Часть invariants в current Asset migration проверяется только Go code:
 - `criticality 0..1`;
@@ -462,27 +462,27 @@ Logical references:
 - allowed `status/risk_level`;
 - positive intervals/durations.
 
-Для defense-in-depth production schema можно добавить CHECK constraints, чтобы direct SQL/bug не записал невозможное состояние.
+Для дополнительной защиты production-схемы БД можно добавить CHECK constraints, чтобы прямой SQL-запрос или ошибка в приложении не записал невозможное состояние.
 
-## 13. Failure scenarios
+## 13. Сценарии отказов
 
-- Risk calculation fails после incident persistence: operation сейчас возвращает error после факта; нужна ясная transaction/retry policy, чтобы incident не «исчезал».
-- Kafka down: outbox retries.
-- Invalid PostGIS geometry: service/repository должен validate before insert/update.
-- External ID collision: unique constraint protects registry.
-- Bulk Recalculate может быть долгим для большого registry; в будущем лучше background batch job.
+- Расчёт риска завершается ошибкой после incident persistence: операция сейчас возвращает ошибку после факта; нужна ясная политика транзакций и повторных попыток, чтобы incident не «исчезал».
+- Kafka недоступна: outbox выполняет повторные попытки.
+- Некорректная геометрия PostGIS: service/repository должен проверять до вставки или обновления.
+- Конфликт внешнего идентификатора: ограничение UNIQUE защищает реестр от дубликатов.
+- Bulk Recalculate может быть долгим для большого Реестр объектов; в будущем лучше фоновая пакетная задача.
 
 ## 14. Related
 
 - [Ticket](ticket.md)
 - [Analytics](analytics.md)
 - [Department](department.md)
-- [Kafka Architecture](../architecture/kafka-event-architecture.md)
+- [Архитектура Kafka](../architecture/kafka-event-architecture.md)
 
 
 ---
 
-## Diagram source files
+## Исходники диаграмм
 
 Эти же диаграммы сохранены отдельно в `.eraserdiagram`, чтобы их можно было редактировать как diagram-as-code:
 

@@ -1,13 +1,13 @@
-# Service Communication
+# Взаимодействие сервисов
 
-> **Источник истины:** ветка `test`, commit `b944502fd1fd72ad91ab7a8f06851d90e7a5c19e`. Документация сверена с текущим кодом и Kubernetes manifests.
+> **Источник истины:** ветка `test`, commit `b944502fd1fd72ad91ab7a8f06851d90e7a5c19e`. Документация сверена с текущим кодом и манифестами Kubernetes.
 
 Эта страница фиксирует **только фактические synchronous service-to-service dependencies** текущего кода.
 Асинхронные зависимости вынесены отдельно в Kafka architecture.
 
-## Correct Synchronous Dependency Graph
+## Фактический граф синхронных зависимостей
 
-Текущий код подтверждает только следующие direct service-to-service dependencies.
+Текущий код подтверждает только следующие прямые межсервисные зависимости.
 
 ```text
 Profile
@@ -39,15 +39,15 @@ Routing -> Location
 Routing -> Brigade
 ```
 
-Логическая зависимость может существовать через UUID, projections и Kafka, но это не direct gRPC call.
+Логическая зависимость может существовать через UUID, проекции и Kafka, но это не прямой gRPC-вызов.
 
 ---
 
 
 ---
 
-## Related documentation
+## Связанные разделы
 
-- [Kafka & Event-Driven Architecture](kafka-event-architecture.md)
+- [Kafka и событийная архитектура](kafka-event-architecture.md)
 - [Dispatch Service](../services/dispatch.md)
-- [Services Index](../services/README.md)
+- [Индекс сервисов](../services/README.md)

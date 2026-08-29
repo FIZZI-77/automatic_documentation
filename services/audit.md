@@ -1,27 +1,27 @@
-# Audit Service — Detailed Design
+# Audit Service — Подробное устройство
 
-> **Source of truth:** `test` @ `b944502fd1fd72ad91ab7a8f06851d90e7a5c19e`. Страница сверена с текущими models/service/repository/migrations и runtime wiring.
+> **Источник истины:** `test` @ `b944502fd1fd72ad91ab7a8f06851d90e7a5c19e`. Страница сверена с текущими моделями, сервисной логикой, репозиториями данных, миграциями и фактической конфигурацией зависимостей при запуске.
 
 
-## Source layout
+## Структура исходного кода
 
-Основные source-of-truth файлы этого bounded context:
+Основные файлы, определяющие реализацию этого доменного контекста:
 
 ```text
 Audit_Service/
-├── models/                 domain structures, enums, input/result DTO
-├── src/core/service/       business/application logic
-├── src/core/repository/    persistence queries and transactional operations
-├── src/core/handler/       gRPC transport mapping (если выделен отдельной папкой)
-├── src/cmd/server/         bootstrap, dependencies, workers/consumers
+├── models/                 доменные структуры, enum и входные/выходные DTO
+├── src/core/service/       бизнес- и прикладная логика
+├── src/core/repository/    запросы к хранилищу и транзакционные операции
+├── src/core/handler/       преобразование gRPC-транспорта (если выделен отдельной папкой)
+├── src/cmd/server/         инициализация, зависимости, фоновые обработчики/потребители
 └── scheme/                 SQL/ClickHouse migrations
 ```
 
-При расхождении старого README с реализацией приоритет имеют `models`, `src/core/service`, runtime wiring в `src/cmd/server` и `scheme`.
+Если старый README расходится с реализацией, приоритет имеют `models`, `src/core/service`, фактическое подключение зависимостей при запуске в `src/cmd/server` и `scheme`.
 
-## 1. Responsibility
+## 1. Назначение и зона ответственности
 
-Audit Service — независимый append-only read model. Он не принимает бизнес-решения и не находится в critical write path других services.
+Audit Service — независимый append-only модель для чтения. Он не принимает бизнес-решения и не находится в critical путь записи других services.
 
 Architecture:
 
@@ -40,7 +40,7 @@ Immutable PostgreSQL audit_entries
 
 Преимущество такого подхода: сбой Audit не должен останавливать Ticket/Brigade/Auth transaction. Audit догоняет stream после восстановления.
 
-## 2. Security objective
+## 2. Цель безопасности
 
 Audit должен отвечать на вопросы:
 - кто выполнил действие;
@@ -52,7 +52,7 @@ Audit должен отвечать на вопросы:
 
 При этом audit log сам не должен становиться хранилищем secrets.
 
-## 3. Database model
+## 3. Модель данных
 
 ```entity-relationship-diagram
 notation crows-feet
@@ -76,7 +76,7 @@ audit_entries [icon: shield-check, color: blue] {
 
 ### `audit_entries`
 
-Append-only security/operational audit read model built from domain events.
+Append-only security/operational audit модель для чтения built from domain events.
 
 | Поле | Тип | Ограничения / default | Зачем нужно |
 | --- | --- | --- | --- |
@@ -93,7 +93,7 @@ Append-only security/operational audit read model built from domain events.
 | `occurred_at` | `TIMESTAMPTZ` | NOT NULL | When source action occurred. |
 | `recorded_at` | `TIMESTAMPTZ` | default now() | When Audit persisted it. |
 
-**Индексы и query patterns**
+**Индексы и типовые запросы**
 
 - UNIQUE `(topic,event_id)` — Kafka replay/duplicate safety.
 - `recorded_at DESC` — chronological administration.
@@ -107,16 +107,16 @@ Append-only security/operational audit read model built from domain events.
 DB trigger `audit_entries_no_update` raises an exception on UPDATE or DELETE. Это database-level append-only guarantee, а не только соглашение application code.
 
 
-## 4. Service methods
+## 4. Методы сервиса
 
 | Метод | Назначение |
 | --- | --- |
-| `Consume` | Нормализует Kafka event, sanitizes payload и append-ит audit row. |
+| `Consume` | Нормализует событие Kafka, sanitizes payload и append-ит audit row. |
 | `Get` | Получает audit entry по internal ID. |
 | `List` | Фильтры actor/action/entity/request/trace/topic/time с pagination. |
 
 
-## 5. Ingestion
+## 5. Приём событий
 
 ```sequence-diagram
 typeface clean
@@ -137,9 +137,9 @@ Audit > Gateway: entries
 ```
 
 
-Consumer independently commits own Kafka offsets/group progress. Replaying stream не создаёт duplicate rows из-за `(topic,event_id)`.
+потребитель independently commits own Kafka offsets/group progress. Replaying stream не создаёт duplicate rows из-за `(topic,event_id)`.
 
-## 6. Immutability
+## 6. Неизменяемость
 
 Migration создаёт trigger:
 
@@ -151,7 +151,7 @@ BEFORE UPDATE OR DELETE
 Это важнее, чем запрет методов Update/Delete в Go:
 - ошибочный repository code также не изменит rows;
 - администратор application-level API не может переписать history;
-- audit semantics закреплены в storage.
+- audit semantics закреплены в Хранилище.
 
 Для настоящего compliance-grade immutable logging дополнительно нужны:
 - DB role separation;
@@ -159,7 +159,7 @@ BEFORE UPDATE OR DELETE
 - защита от superuser tampering;
 - retention policy.
 
-## 7. Sanitization
+## 7. Очистка и нормализация данных
 
 Repository содержит отдельный `sanitizer.go`. Audit ingestion должен удалять/маскировать:
 - password;
@@ -170,7 +170,7 @@ Repository содержит отдельный `sanitizer.go`. Audit ingestion �
 
 Принцип: audit фиксирует **действие**, а не копирует целиком секретный request.
 
-## 8. Query model
+## 8. Модель запросов
 
 `Filter` поддерживает:
 - `ActorID`;
@@ -184,7 +184,7 @@ Repository содержит отдельный `sanitizer.go`. Audit ingestion �
 
 Это позволяет перейти от user report/request ID к distributed trace и обратно к domain event.
 
-## 9. Time semantics
+## 9. Семантика времени
 
 `occurred_at` и `recorded_at` специально различаются.
 
@@ -193,12 +193,12 @@ occurred_at = source event time
 recorded_at = audit ingestion time
 ```
 
-Разница между ними показывает consumer lag/outage/replay.
+Разница между ними показывает потребитель lag/outage/replay.
 
-## 10. Failure modes
+## 10. Сценарии отказов
 
-- Audit PostgreSQL down → Kafka consumer stops/doesn't advance; source services continue.
-- Duplicate event → unique constraint no-op.
+- Audit PostgreSQL down → Потребитель Kafka stops/doesn't advance; source services continue.
+- дублирующееся событие → unique constraint no-op.
 - Bad payload → sanitizer/parser должен controlled-error, не писать secrets/raw invalid content.
 - Kafka retention меньше downtime Audit → возможна потеря audit events; retention должна соответствовать recovery objective.
 - Superuser DB access всё ещё способен обойти обычный application control; для compliance нужен platform-level governance.
@@ -207,12 +207,12 @@ recorded_at = audit ingestion time
 
 - [Kafka architecture](../architecture/kafka-event-architecture.md)
 - [Observability](../observability/README.md)
-- [Security Architecture](../architecture/security.md)
+- [Архитектура безопасности](../architecture/security.md)
 
 
 ---
 
-## Diagram source files
+## Исходники диаграмм
 
 Эти же диаграммы сохранены отдельно в `.eraserdiagram`, чтобы их можно было редактировать как diagram-as-code:
 

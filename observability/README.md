@@ -1,10 +1,10 @@
-# Observability Stack
+# Стек наблюдаемости
 
-> **Источник истины:** ветка `test`, commit `b944502fd1fd72ad91ab7a8f06851d90e7a5c19e`. Документация сверена с текущим кодом и Kubernetes manifests.
+> **Источник истины:** ветка `test`, commit `b944502fd1fd72ad91ab7a8f06851d90e7a5c19e`. Документация сверена с текущим кодом и манифестами Kubernetes.
 
 ## Observability
 
-Все backend services и API Gateway инициализируют OpenTelemetry.
+Все серверная часть services и API Gateway инициализируют OpenTelemetry.
 
 OTel Collector принимает:
 
@@ -14,16 +14,16 @@ OTLP HTTP :4318
 ```
 
 Processors:
-- memory limiter;
-- Kubernetes attributes;
-- resource enrichment;
-- health-span filtering;
-- dependency transformation;
+- ограничитель памяти;
+- атрибуты Kubernetes;
+- обогащение ресурсными атрибутами;
+- фильтрация spans проверок состояния;
+- нормализация зависимостей;
 - batching.
 
 Collector формирует:
-- span metrics;
-- service graph metrics;
+- метрики на основе spans;
+- метрики графа сервисов;
 - exemplars.
 
 Health-check spans фильтруются.
@@ -34,13 +34,13 @@ Dependency transform выставляет `peer.service` для PostgreSQL и Ka
 
 Traces отправляются в Jaeger через OTLP.
 
-Collector включает sending queue и retry-on-failure.
+Collector включает очередь отправки и повтор отправки при ошибке.
 
 ## Prometheus
 
 Prometheus собирает:
-- application metrics;
-- OTel trace-derived metrics;
+- метрики приложений;
+- OTel метрики, производные от трассировок;
 - Istio sidecars;
 - Istio control plane;
 - PostgreSQL exporters;
@@ -58,7 +58,7 @@ Prometheus собирает:
 
 ## Grafana
 
-Provisioned datasources:
+Преднастроенные источники данных:
 - Prometheus;
 - Jaeger.
 
@@ -73,15 +73,15 @@ k8s/mesh/kiali-values.yaml
 k8s/mesh/kiali-values-prod.yaml
 ```
 
-Но Kiali не входит непосредственно в prod Kustomization aggregate и устанавливается отдельно как platform component.
+Но Kiali не входит непосредственно в prod Kustomization aggregate и устанавливается отдельно как компонент платформы.
 
 ---
 
 
 ---
 
-## Related documentation
+## Связанные разделы
 
-- [Logging / ELK](logging.md)
+- [Централизованные логи / ELK](logging.md)
 - [Production Caveats](production-caveats.md)
 - [Suggested SLOs](../operations/slos.md)

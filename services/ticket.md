@@ -1,27 +1,27 @@
-# Ticket Service — Detailed Design
+# Ticket Service — Подробное устройство
 
-> **Source of truth:** `test` @ `b944502fd1fd72ad91ab7a8f06851d90e7a5c19e`. Страница сверена с текущими models/service/repository/migrations и runtime wiring.
+> **Источник истины:** `test` @ `b944502fd1fd72ad91ab7a8f06851d90e7a5c19e`. Страница сверена с текущими моделями, сервисной логикой, репозиториями данных, миграциями и фактической конфигурацией зависимостей при запуске.
 
 
-## Source layout
+## Структура исходного кода
 
-Основные source-of-truth файлы этого bounded context:
+Основные файлы, определяющие реализацию этого доменного контекста:
 
 ```text
 Ticket_Service/
-├── models/                 domain structures, enums, input/result DTO
-├── src/core/service/       business/application logic
-├── src/core/repository/    persistence queries and transactional operations
-├── src/core/handler/       gRPC transport mapping (если выделен отдельной папкой)
-├── src/cmd/server/         bootstrap, dependencies, workers/consumers
+├── models/                 доменные структуры, enum и входные/выходные DTO
+├── src/core/service/       бизнес- и прикладная логика
+├── src/core/repository/    запросы к хранилищу и транзакционные операции
+├── src/core/handler/       преобразование gRPC-транспорта (если выделен отдельной папкой)
+├── src/cmd/server/         инициализация, зависимости, фоновые обработчики/потребители
 └── scheme/                 SQL/ClickHouse migrations
 ```
 
-При расхождении старого README с реализацией приоритет имеют `models`, `src/core/service`, runtime wiring в `src/cmd/server` и `scheme`.
+Если старый README расходится с реализацией, приоритет имеют `models`, `src/core/service`, фактическое подключение зависимостей при запуске в `src/cmd/server` и `scheme`.
 
-## 1. Responsibility
+## 1. Назначение и зона ответственности
 
-Ticket Service — system of record для заявок. Он хранит **факт заявки и её lifecycle**, но не должен сам выбирать оптимальную brigade и рассчитывать route.
+Ticket Service — system of record для заявок. Он хранит **факт заявки и её жизненный цикл**, но не должен сам выбирать оптимальную brigade и рассчитывать route.
 
 Разделение ответственности:
 
@@ -35,7 +35,7 @@ SLA           — deadlines
 Report/File   — документы
 ```
 
-## 2. Citus-aware data model
+## 2. Модель данных с учётом Citus
 
 Ключевой архитектурный момент: `tickets` и связанные таблицы используют composite key:
 
@@ -45,7 +45,7 @@ Report/File   — документы
 
 Это согласуется с production Citus topology, где department может использоваться как distribution/colocation key. История и reports повторяют `department_id`, чтобы joins оставались colocated и не требовали cross-shard redistribution.
 
-## 3. Domain model
+## 3. Доменная модель
 
 Priority:
 
@@ -56,7 +56,7 @@ HIGH
 EMERGENCY
 ```
 
-Lifecycle:
+жизненный цикл:
 
 ```flowchart-diagram
 typeface clean
@@ -77,9 +77,9 @@ Canceled > Archived: Retention/archive
 ```
 
 
-В Go runtime model `ARCHIVED` отсутствует, хотя DB migration поддерживает этот status для retention. Поэтому archive — скорее storage/retention state, чем user-facing operational state.
+В Go runtime model `ARCHIVED` отсутствует, хотя DB migration поддерживает этот status для retention. Поэтому archive — скорее Хранилище/retention state, чем user-facing operational state.
 
-## 4. Database model
+## 4. Модель данных
 
 ```entity-relationship-diagram
 notation crows-feet
@@ -152,12 +152,12 @@ ticket_reports.id < ticket_report_files.report_id
 
 | Поле | Тип | Ограничения / default | Зачем нужно |
 | --- | --- | --- | --- |
-| `id` | `UUID` | PK | Primary key сущности. |
+| `id` | `UUID` | PK | Первичный ключ сущности. |
 | `code` | `VARCHAR(100)` | NOT NULL, UNIQUE | Стабильный machine code category. |
 | `name` | `VARCHAR(255)` | NOT NULL | Название категории. |
 | `description` | `TEXT` | NULL |  |
-| `is_active` | `BOOLEAN` | default true | Soft-disable категории для новых tickets. |
-| `created_at` | `TIMESTAMP` | default now() | Время создания записи; используется для аудита, сортировки и retention/query patterns. |
+| `is_active` | `BOOLEAN` | default true | Логическое отключение категории для новых tickets. |
+| `created_at` | `TIMESTAMP` | default now() | Время создания записи; используется для аудита, сортировки и политик хранения и типовых запросов. |
 | `updated_at` | `TIMESTAMP` | default now() | Время последнего изменения записи. |
 
 ### `tickets`
@@ -179,19 +179,19 @@ Aggregate root заявки. Таблица подготовлена под depa
 | `address` | `TEXT` | NOT NULL | Адрес объекта/проблемы. |
 | `latitude` | `DOUBLE PRECISION` | NOT NULL | Координата для routing/dispatch. |
 | `longitude` | `DOUBLE PRECISION` | NOT NULL |  |
-| `created_at` | `TIMESTAMP` | default now() | Время создания записи; используется для аудита, сортировки и retention/query patterns. |
+| `created_at` | `TIMESTAMP` | default now() | Время создания записи; используется для аудита, сортировки и политик хранения и типовых запросов. |
 | `updated_at` | `TIMESTAMP` | default now() | Время последнего изменения записи. |
 | `assigned_at` | `TIMESTAMP` | NULL | Когда brigade назначена. |
 | `completed_at` | `TIMESTAMP` | NULL | Когда работы завершены. |
 | `canceled_at` | `TIMESTAMP` | NULL | Когда ticket отменён. |
 | `archived_at` | `TIMESTAMPTZ` | NULL | Retention/archive marker. |
 
-**Индексы и query patterns**
+**Индексы и типовые запросы**
 
 - `(department_id,created_at DESC)` — основной department timeline.
 - `(department_id,status,created_at DESC)` — dispatcher queues.
 - `(user_id,created_at DESC)` — личные tickets.
-- `brigade_id WHERE non-null` — worker/brigade queue.
+- `brigade_id WHERE non-null` — фоновый обработчик/brigade queue.
 - Partial UNIQUE `(department_id,brigade_id) WHERE status IN (ASSIGNED,IN_PROGRESS)` — текущая схема не допускает более одной активной заявки на brigade в department.
 - `asset_id` — asset-linked tickets.
 - Retention indexes по terminal timestamps/archived_at.
@@ -206,16 +206,16 @@ Go `TicketStatus` в `models.go` сейчас перечисляет NEW/ASSIGNE
 
 | Поле | Тип | Ограничения / default | Зачем нужно |
 | --- | --- | --- | --- |
-| `id` | `UUID` | PK part | Primary key сущности. |
+| `id` | `UUID` | PK part | Первичный ключ сущности. |
 | `department_id` | `UUID` | PK part; FK part | Сохраняет Citus/distribution locality с parent ticket. |
 | `ticket_id` | `UUID` | FK part → tickets | Логическая ссылка на Ticket Service либо локальный FK внутри Ticket domain. |
 | `old_status` | `VARCHAR(50)` | NULL, CHECK |  |
 | `new_status` | `VARCHAR(50)` | NOT NULL, CHECK |  |
 | `changed_by` | `UUID` | NULL | Actor user. |
 | `comment` | `TEXT` | NULL | Причина/комментарий transition. |
-| `created_at` | `TIMESTAMP` | default now() | Время создания записи; используется для аудита, сортировки и retention/query patterns. |
+| `created_at` | `TIMESTAMP` | default now() | Время создания записи; используется для аудита, сортировки и политик хранения и типовых запросов. |
 
-**Индексы и query patterns**
+**Индексы и типовые запросы**
 
 - `(ticket_id,created_at DESC)` — timeline status history.
 
@@ -225,23 +225,23 @@ Go `TicketStatus` в `models.go` сейчас перечисляет NEW/ASSIGNE
 
 | Поле | Тип | Ограничения / default | Зачем нужно |
 | --- | --- | --- | --- |
-| `id` | `UUID` | PK part, default gen_random_uuid() | Primary key сущности. |
+| `id` | `UUID` | PK part, default gen_random_uuid() | Первичный ключ сущности. |
 | `department_id` | `UUID` | PK part | Citus locality key. |
 | `ticket_id` | `UUID` | composite FK → tickets | Логическая ссылка на Ticket Service либо локальный FK внутри Ticket domain. |
 | `author_user_id` | `UUID` | NOT NULL | Кто составил отчёт. |
 | `description` | `TEXT` | 1..4000 chars | Текст выполненных работ. |
 | `idempotency_key` | `TEXT` | NULL | Защита от duplicate report creation. |
 | `completion_status` | `TEXT` | default NONE, CHECK | `NONE\|PENDING\|COMPLETED\|FAILED\|COMPENSATING\|COMPENSATED`. |
-| `completion_file_id` | `UUID` | NULL | Generated final report File ID. |
+| `completion_file_id` | `UUID` | NULL | Generated Итоговый расчёт report File ID. |
 | `completion_error` | `TEXT` | NULL | Последняя ошибка completion generation. |
 | `completion_attempts` | `INTEGER` | default 0 | Число generation attempts. |
-| `completion_compensation_attempts` | `INTEGER` | default 0 | Retry counter compensation cleanup. |
+| `completion_compensation_attempts` | `INTEGER` | default 0 | повторная попытка counter Компенсация cleanup. |
 | `completion_deadline_at` | `TIMESTAMPTZ` | NULL | Deadline pending completion job. |
 | `completion_updated_at` | `TIMESTAMPTZ` | NULL | Последнее изменение completion state. |
-| `created_at` | `TIMESTAMPTZ` | default now() | Время создания записи; используется для аудита, сортировки и retention/query patterns. |
+| `created_at` | `TIMESTAMPTZ` | default now() | Время создания записи; используется для аудита, сортировки и политик хранения и типовых запросов. |
 | `updated_at` | `TIMESTAMPTZ` | default now() | Время последнего изменения записи. |
 
-**Индексы и query patterns**
+**Индексы и типовые запросы**
 
 - `(ticket_id,created_at DESC)` — reports timeline.
 - Partial unique `(department_id,author_user_id,idempotency_key)` — duplicate protection.
@@ -256,9 +256,9 @@ Go `TicketStatus` в `models.go` сейчас перечисляет NEW/ASSIGNE
 | `department_id` | `UUID` | PK part | Логическая ссылка на Department Service; не является cross-service FK. |
 | `report_id` | `UUID` | PK part, composite FK → ticket_reports | Идентификатор связанной сущности. |
 | `file_id` | `UUID` | PK part | Logical File Service ID. |
-| `created_at` | `TIMESTAMPTZ` | default now() | Время создания записи; используется для аудита, сортировки и retention/query patterns. |
+| `created_at` | `TIMESTAMPTZ` | default now() | Время создания записи; используется для аудита, сортировки и политик хранения и типовых запросов. |
 
-**Индексы и query patterns**
+**Индексы и типовые запросы**
 
 - UNIQUE `(department_id,file_id)` — один file link внутри department report space.
 
@@ -282,8 +282,8 @@ Inbox Routing events.
 | `topic` | `VARCHAR(255)` | NOT NULL | Kafka topic-источник или назначение события. |
 | `partition_id` | `INT` | NOT NULL | Kafka partition, из которой получено событие. |
 | `message_offset` | `BIGINT` | NOT NULL | Kafka offset; вместе с topic/partition используется для дедупликации. |
-| `payload` | `JSONB` | NOT NULL | Сериализованное тело события; JSONB позволяет сохранять event contract без жёсткой табличной схемы. |
-| `processed_at` | `TIMESTAMP` | default now() | Время, когда consumer закончил обработку события. |
+| `payload` | `JSONB` | NOT NULL | Сериализованное тело события; JSONB позволяет сохранять контракт события без жёсткой табличной схемы. |
+| `processed_at` | `TIMESTAMP` | default now() | Время, когда потребитель закончил обработку события. |
 
 ### `outbox_events`
 
@@ -291,17 +291,17 @@ Transactional Outbox Ticket Service.
 
 | Поле | Тип | Ограничения / default | Зачем нужно |
 | --- | --- | --- | --- |
-| `id` | `UUID` | PK | Primary key сущности. |
+| `id` | `UUID` | PK | Первичный ключ сущности. |
 | `aggregate_type` | `VARCHAR(100)` | NOT NULL |  |
 | `aggregate_id` | `UUID` | NOT NULL | Идентификатор связанной сущности. |
 | `event_type` | `VARCHAR(100)` | NOT NULL | Тип доменного/интеграционного события. |
-| `payload` | `JSONB` | NOT NULL | Сериализованное тело события; JSONB позволяет сохранять event contract без жёсткой табличной схемы. |
-| `status` | `VARCHAR(50)` | CHECK | Текущее состояние сущности/процесса; допустимые значения ограничиваются доменной state machine. |
-| `attempts` | `INT` | default 0 | Количество попыток обработки/доставки; используется retry/backoff логикой. |
-| `last_error` | `TEXT` | NULL | Последняя техническая ошибка; нужна для диагностики и retry policy. |
-| `next_attempt_at` | `TIMESTAMP` | default now() | Не раньше какого момента worker может повторить обработку. |
-| `locked_at` | `TIMESTAMP` | NULL | Время захвата записи worker-ом; помогает координировать конкурентных consumers/workers. |
-| `created_at` | `TIMESTAMP` | default now() | Время создания записи; используется для аудита, сортировки и retention/query patterns. |
+| `payload` | `JSONB` | NOT NULL | Сериализованное тело события; JSONB позволяет сохранять контракт события без жёсткой табличной схемы. |
+| `status` | `VARCHAR(50)` | CHECK | Текущее состояние сущности/процесса; допустимые значения ограничиваются доменной машиной состояний. |
+| `attempts` | `INT` | default 0 | Количество попыток обработки/доставки; используется повторных попыток с задержкой логикой. |
+| `last_error` | `TEXT` | NULL | Последняя техническая ошибка; нужна для диагностики и политики повторных попыток. |
+| `next_attempt_at` | `TIMESTAMP` | default now() | Не раньше какого момента фоновый обработчик может повторить обработку. |
+| `locked_at` | `TIMESTAMP` | NULL | Время захвата записи фоновый обработчик-ом; помогает координировать конкурентных потребители/фоновые обработчики. |
+| `created_at` | `TIMESTAMP` | default now() | Время создания записи; используется для аудита, сортировки и политик хранения и типовых запросов. |
 | `sent_at` | `TIMESTAMP` | NULL | Время успешной публикации/доставки. |
 
 ### `idempotency_keys`
@@ -310,33 +310,33 @@ Generic idempotency store для write API.
 
 | Поле | Тип | Ограничения / default | Зачем нужно |
 | --- | --- | --- | --- |
-| `id` | `UUID` | PK | Primary key сущности. |
-| `actor_key` | `VARCHAR(128)` | NOT NULL | Стабильный ключ инициатора для scope идемпотентности. |
+| `id` | `UUID` | PK | Первичный ключ сущности. |
+| `actor_key` | `VARCHAR(128)` | NOT NULL | Стабильный ключ инициатора для области идемпотентности. |
 | `operation` | `VARCHAR(100)` | NOT NULL | Имя бизнес-операции, к которой относится idempotency key. |
-| `idempotency_key` | `VARCHAR(128)` | NOT NULL | Ключ повтора запроса, присланный caller-ом. |
-| `request_hash` | `VARCHAR(128)` | NOT NULL | Hash нормализованного запроса; позволяет обнаружить повторное использование ключа с другим payload. |
-| `status` | `VARCHAR(32)` | PROCESSING/COMPLETED/FAILED | Текущее состояние сущности/процесса; допустимые значения ограничиваются доменной state machine. |
+| `idempotency_key` | `VARCHAR(128)` | NOT NULL | Ключ повтора запроса, присланный вызывающей стороной. |
+| `request_hash` | `VARCHAR(128)` | NOT NULL | Хеш нормализованного запроса; позволяет обнаружить повторное использование ключа с другим телом запроса. |
+| `status` | `VARCHAR(32)` | PROCESSING/COMPLETED/FAILED | Текущее состояние сущности/процесса; допустимые значения ограничиваются доменной машиной состояний. |
 | `response` | `JSONB` | NULL | Сохранённый результат завершённой идемпотентной операции. |
 | `error` | `TEXT` | NULL | Сохранённая ошибка операции или генерации. |
 | `resource_type` | `VARCHAR(100)` | NULL | Тип созданного/изменённого ресурса. |
 | `resource_id` | `UUID` | NULL | ID созданного/изменённого ресурса. |
-| `created_at` | `TIMESTAMP` | default now() | Время создания записи; используется для аудита, сортировки и retention/query patterns. |
+| `created_at` | `TIMESTAMP` | default now() | Время создания записи; используется для аудита, сортировки и политик хранения и типовых запросов. |
 | `updated_at` | `TIMESTAMP` | default now() | Время последнего изменения записи. |
 | `expires_at` | `TIMESTAMP` | default +24h | Время истечения срока действия записи/токена/резерва. |
 
 
-## 5. Service methods
+## 5. Методы сервиса
 
 | Группа | Методы | Назначение |
 | --- | --- | --- |
 | Tickets | `CreateTicket`, `GetTicket`, `ListTickets`, `UpdateTicket` | Создание/read/update content полей с actor visibility checks. |
-| Lifecycle | `ChangeTicketStatus`, `AssignBrigade`, `CancelTicket`, `CompleteTicket` | Явные domain transitions, timestamps, history и outbox. |
+| жизненный цикл | `ChangeTicketStatus`, `AssignBrigade`, `CancelTicket`, `CompleteTicket` | Явные domain transitions, timestamps, history и outbox. |
 | History | `GetTicketStatusHistory` | Audit timeline. |
 | Categories | `Create/Get/List/Update/DeleteCategory` | Локальный справочник categories. |
 | Work reports | `CreateWorkReport`, `ListWorkReports` | Отчёт выполненных работ + links на File objects + optional completion flow. |
 
 
-## 6. Assignment flow
+## 6. Процесс назначения
 
 ```sequence-diagram
 typeface clean
@@ -354,11 +354,11 @@ Ticket --> Kafka [icon: kafka]: tickets.events.v1 via relay
 ```
 
 
-Важно: Ticket `AssignBrigade` **не выбирает** brigade. Перед ним Dispatch уже проверяет availability/capability/route. Ticket только атомарно фиксирует выбранную brigade и lifecycle transition.
+Важно: Ticket `AssignBrigade` **не выбирает** brigade. Перед ним Dispatch уже проверяет availability/capability/route. Ticket только атомарно фиксирует выбранную brigade и жизненный цикл transition.
 
 Это уменьшает domain responsibilities Ticket и не превращает его в god-service.
 
-## 7. Work reports and completion artifacts
+## 7. Отчёты о работах и итоговые артефакты
 
 ```sequence-diagram
 typeface clean
@@ -379,23 +379,23 @@ opt [label: completion report requested] {
 ```
 
 
-`ticket_reports` — отчёт бригады, а `Report Service` — отдельный generic document generation engine. Поэтому Ticket хранит work-report domain state, но generated binary живёт через File/MinIO.
+`ticket_reports` — отчёт бригады, а `Report Service` — отдельный generic document generation engine. Поэтому Ticket хранит work-report доменное состояние, но generated binary живёт через File/MinIO.
 
-Completion states `COMPENSATING/COMPENSATED` показывают, что в flow предусмотрена cleanup/compensation логика при частично успешных cross-service operations.
+Completion states `COMPENSATING/COMPENSATED` показывают, что в flow предусмотрена cleanup/Компенсация логика при частично успешных cross-service operations.
 
-## 8. Event-driven integrations
+## 8. Событийные интеграции
 
-Producer:
+производитель:
 
 ```text
 tickets.events.v1
 ```
 
-Consumers текущего кода:
+потребители текущего кода:
 - Routing consumes tickets;
 - SLA consumes tickets;
 - Report consumes tickets;
-- Brigade consumes ticket lifecycle;
+- Brigade consumes ticket жизненный цикл;
 - Notification/Analytics/Audit также подписаны на relevant topics.
 
 Ticket, в свою очередь, consumes:
@@ -404,24 +404,24 @@ Ticket, в свою очередь, consumes:
 
 Для этого используются inbox tables.
 
-## 9. Access and ownership
+## 9. Доступ и владение данными
 
-`Get/List` получают actor context:
+`Get/List` получают контекст инициатора:
 - user видит свои tickets;
-- brigade worker — доступный ему operational scope;
+- brigade фоновый обработчик — доступный ему operational scope;
 - dispatcher/admin — department/global scope согласно service rules.
 
 Caller не должен иметь возможность подменить `user_id` в body: Gateway передаёт verified actor metadata.
 
-## 10. Concurrency invariants
+## 10. Инварианты конкурентного доступа
 
 Partial UNIQUE index на active brigade assignment — сильная DB-level защита от одновременного назначения brigade на несколько active tickets в пределах department.
 
-Кроме неё, Dispatch использует собственную reservation state machine, то есть защита существует на двух уровнях:
-- pre-assignment orchestration;
-- final persistence invariant.
+Кроме неё, Dispatch использует собственную reservation машиной состояний, то есть защита существует на двух уровнях:
+- pre-оркестрация назначения;
+- Итоговый расчёт persistence invariant.
 
-## 11. Retention
+## 11. Срок хранения
 
 Terminal tickets получают retention indexes:
 - DONE/CANCELED по relevant timestamp;
@@ -429,15 +429,15 @@ Terminal tickets получают retention indexes:
 
 Это позволяет строить background archival/purge без full-table scan.
 
-## 12. Failure modes
+## 12. Сценарии отказов
 
 - Kafka publish failure после DB commit: outbox удерживает event.
-- Duplicate write request: idempotency storage.
+- Duplicate write request: idempotency Хранилище.
 - Duplicate routing/report event: inbox.
-- Dispatch succeeded in route creation but Ticket assignment failed: compensation живёт в Dispatch.
+- Dispatch succeeded in route creation but Ticket assignment failed: Компенсация живёт в Dispatch.
 - File/Report unavailable при work report completion: `completion_status/error/attempts/deadline` сохраняют recoverable process state.
 
-## 13. Related
+## 13. Связанные разделы
 
 - [Dispatch](dispatch.md)
 - [Brigade](brigade.md)
@@ -449,7 +449,7 @@ Terminal tickets получают retention indexes:
 
 ---
 
-## Diagram source files
+## Исходники диаграмм
 
 Эти же диаграммы сохранены отдельно в `.eraserdiagram`, чтобы их можно было редактировать как diagram-as-code:
 

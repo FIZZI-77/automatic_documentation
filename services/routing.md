@@ -1,27 +1,27 @@
-# Routing Service — Detailed Design
+# Routing Service — Подробное устройство
 
-> **Source of truth:** `test` @ `b944502fd1fd72ad91ab7a8f06851d90e7a5c19e`. Страница сверена с текущими models/service/repository/migrations и runtime wiring.
+> **Источник истины:** `test` @ `b944502fd1fd72ad91ab7a8f06851d90e7a5c19e`. Страница сверена с текущими моделями, сервисной логикой, репозиториями данных, миграциями и фактической конфигурацией зависимостей при запуске.
 
 
-## Source layout
+## Структура исходного кода
 
-Основные source-of-truth файлы этого bounded context:
+Основные файлы, определяющие реализацию этого доменного контекста:
 
 ```text
 Routing_Service/
-├── models/                 domain structures, enums, input/result DTO
-├── src/core/service/       business/application logic
-├── src/core/repository/    persistence queries and transactional operations
-├── src/core/handler/       gRPC transport mapping (если выделен отдельной папкой)
-├── src/cmd/server/         bootstrap, dependencies, workers/consumers
+├── models/                 доменные структуры, enum и входные/выходные DTO
+├── src/core/service/       бизнес- и прикладная логика
+├── src/core/repository/    запросы к хранилищу и транзакционные операции
+├── src/core/handler/       преобразование gRPC-транспорта (если выделен отдельной папкой)
+├── src/cmd/server/         инициализация, зависимости, фоновые обработчики/потребители
 └── scheme/                 SQL/ClickHouse migrations
 ```
 
-При расхождении старого README с реализацией приоритет имеют `models`, `src/core/service`, runtime wiring в `src/cmd/server` и `scheme`.
+Если старый README расходится с реализацией, приоритет имеют `models`, `src/core/service`, фактическое подключение зависимостей при запуске в `src/cmd/server` и `scheme`.
 
-## 1. Responsibility
+## 1. Назначение и зона ответственности
 
-Routing Service отвечает за **road-network calculations и persisted route lifecycle**, но не за выбор brigade. Dispatch решает, кого назначить; Routing отвечает на вопросы «как ехать», «сколько времени», «кто ближе по дорожной сети».
+Routing Service отвечает за **road-network calculations и persisted route жизненный цикл**, но не за выбор brigade. Dispatch решает, кого назначить; Routing отвечает на вопросы «как ехать», «сколько времени», «кто ближе по дорожной сети».
 
 Boundary:
 
@@ -31,7 +31,7 @@ Routing owns route calculation/persistence
 Valhalla owns road graph calculation engine
 ```
 
-## 2. Internal architecture
+## 2. Внутреннее устройство
 
 ```text
 gRPC Handler
@@ -51,7 +51,7 @@ Kafka tickets.events.v1
 
 Valhalla-specific JSON изолирован в infrastructure adapter, а core service работает с `Point`, `RouteOptions`, `CalculatedRoute`.
 
-## 3. Domain model
+## 3. Доменная модель
 
 Travel modes:
 
@@ -72,7 +72,7 @@ Truck constraints:
 
 Persisted `Route` содержит исходные input values и calculation snapshot. Это важно: UI/reporting не зависят от того, изменился ли road graph Valhalla после расчёта.
 
-Route lifecycle:
+Route жизненный цикл:
 
 ```text
 PLANNED -> ACTIVE -> COMPLETED
@@ -80,7 +80,7 @@ PLANNED -> ACTIVE -> COMPLETED
    +----------+--> CANCELLED
 ```
 
-## 4. Database model
+## 4. Модель данных
 
 ```entity-relationship-diagram
 notation crows-feet
@@ -124,7 +124,7 @@ Persisted route aggregate. Calculation result сохраняется snapshot-о
 
 | Поле | Тип | Ограничения / default | Зачем нужно |
 | --- | --- | --- | --- |
-| `id` | `UUID` | PK, gen_random_uuid() | Primary key сущности. |
+| `id` | `UUID` | PK, gen_random_uuid() | Первичный ключ сущности. |
 | `ticket_id` | `UUID` | NOT NULL | Logical Ticket reference. |
 | `brigade_id` | `UUID` | NOT NULL | Logical Brigade reference. |
 | `status` | `TEXT` | CHECK | `PLANNED\|ACTIVE\|COMPLETED\|CANCELLED`. |
@@ -134,10 +134,10 @@ Persisted route aggregate. Calculation result сохраняется snapshot-о
 | `options` | `JSONB` | NOT NULL | Travel mode, departure time, vehicle constraints. |
 | `calculation` | `JSONB` | NOT NULL | Valhalla result: summary/polyline/legs/snapped points/engine. |
 | `revision` | `INTEGER` | default 1, >0 | Optimistic/event version route; растёт при recalculation/state changes. |
-| `created_at` | `TIMESTAMPTZ` | default now() | Время создания записи; используется для аудита, сортировки и retention/query patterns. |
+| `created_at` | `TIMESTAMPTZ` | default now() | Время создания записи; используется для аудита, сортировки и политик хранения и типовых запросов. |
 | `updated_at` | `TIMESTAMPTZ` | default now() | Время последнего изменения записи. |
 
-**Индексы и query patterns**
+**Индексы и типовые запросы**
 
 - `(ticket_id,created_at DESC)` — route history по ticket.
 - `(brigade_id,created_at DESC)` — route history brigade.
@@ -150,27 +150,27 @@ Routing Transactional Outbox.
 
 | Поле | Тип | Ограничения / default | Зачем нужно |
 | --- | --- | --- | --- |
-| `id` | `UUID` | PK | Primary key сущности. |
+| `id` | `UUID` | PK | Первичный ключ сущности. |
 | `aggregate_type` | `TEXT` | default `route` |  |
 | `aggregate_id` | `UUID` | NOT NULL | Идентификатор связанной сущности. |
 | `event_type` | `TEXT` | NOT NULL | Тип доменного/интеграционного события. |
-| `payload` | `JSONB` | NOT NULL | Сериализованное тело события; JSONB позволяет сохранять event contract без жёсткой табличной схемы. |
-| `status` | `TEXT` | default PENDING | Текущее состояние сущности/процесса; допустимые значения ограничиваются доменной state machine. |
-| `attempts` | `INTEGER` | default 0 | Количество попыток обработки/доставки; используется retry/backoff логикой. |
-| `next_attempt_at` | `TIMESTAMPTZ` | default now() | Не раньше какого момента worker может повторить обработку. |
-| `locked_at` | `TIMESTAMPTZ` | NULL | Время захвата записи worker-ом; помогает координировать конкурентных consumers/workers. |
+| `payload` | `JSONB` | NOT NULL | Сериализованное тело события; JSONB позволяет сохранять контракт события без жёсткой табличной схемы. |
+| `status` | `TEXT` | default PENDING | Текущее состояние сущности/процесса; допустимые значения ограничиваются доменной машиной состояний. |
+| `attempts` | `INTEGER` | default 0 | Количество попыток обработки/доставки; используется повторных попыток с задержкой логикой. |
+| `next_attempt_at` | `TIMESTAMPTZ` | default now() | Не раньше какого момента фоновый обработчик может повторить обработку. |
+| `locked_at` | `TIMESTAMPTZ` | NULL | Время захвата записи фоновый обработчик-ом; помогает координировать конкурентных потребители/фоновые обработчики. |
 | `sent_at` | `TIMESTAMPTZ` | NULL | Время успешной публикации/доставки. |
-| `last_error` | `TEXT` | NULL | Последняя техническая ошибка; нужна для диагностики и retry policy. |
-| `created_at` | `TIMESTAMPTZ` | default now() | Время создания записи; используется для аудита, сортировки и retention/query patterns. |
+| `last_error` | `TEXT` | NULL | Последняя техническая ошибка; нужна для диагностики и политики повторных попыток. |
+| `created_at` | `TIMESTAMPTZ` | default now() | Время создания записи; используется для аудита, сортировки и политик хранения и типовых запросов. |
 
-**Индексы и query patterns**
+**Индексы и типовые запросы**
 
 - Partial pending index `(next_attempt_at,created_at) WHERE status IN(PENDING,FAILED)`.
-- Processing index `locked_at WHERE status=PROCESSING` для stuck worker recovery.
+- Processing index `locked_at WHERE status=PROCESSING` для stuck фоновый обработчик recovery.
 
 ### `ticket_inbox_events`
 
-Dedup inbox ticket events, позволяющий Routing поддерживать собственные reactions/projections без direct Ticket gRPC dependency.
+Dedup inbox ticket events, позволяющий Routing поддерживать собственные reactions/проекции без direct Ticket gRPC dependency.
 
 | Поле | Тип | Ограничения / default | Зачем нужно |
 | --- | --- | --- | --- |
@@ -179,11 +179,11 @@ Dedup inbox ticket events, позволяющий Routing поддерживат
 | `topic` | `VARCHAR(255)` | NOT NULL | Kafka topic-источник или назначение события. |
 | `partition_id` | `INT` | NOT NULL | Kafka partition, из которой получено событие. |
 | `message_offset` | `BIGINT` | NOT NULL | Kafka offset; вместе с topic/partition используется для дедупликации. |
-| `payload` | `JSONB` | NOT NULL | Сериализованное тело события; JSONB позволяет сохранять event contract без жёсткой табличной схемы. |
-| `processed_at` | `TIMESTAMP` | default now() | Время, когда consumer закончил обработку события. |
+| `payload` | `JSONB` | NOT NULL | Сериализованное тело события; JSONB позволяет сохранять контракт события без жёсткой табличной схемы. |
+| `processed_at` | `TIMESTAMP` | default now() | Время, когда потребитель закончил обработку события. |
 
 
-## 5. Service methods
+## 5. Методы сервиса
 
 | Метод | Назначение | Valhalla/DB |
 | --- | --- | --- |
@@ -197,7 +197,7 @@ Dedup inbox ticket events, позволяющий Routing поддерживат
 | `ListRoutes` | Фильтры ticket/brigade/status. | PostgreSQL. |
 
 
-## 6. Candidate ranking
+## 6. Ранжирование кандидатов
 
 ```sequence-diagram
 typeface clean
@@ -210,9 +210,9 @@ Routing > Dispatch: ranked list
 ```
 
 
-Географически ближайшая brigade не обязательно имеет минимальный дорожный ETA. Поэтому Dispatch передаёт Routing фактические current positions, а Ranking использует road matrix.
+Географически ближайшая brigade не обязательно имеет минимальный дорожный ETA. Поэтому Dispatch передаёт Routing фактические current positions, а ранжирование использует road matrix.
 
-## 7. Persisted route creation
+## 7. Сохранение маршрута
 
 ```sequence-diagram
 typeface clean
@@ -231,16 +231,16 @@ Routing --> Kafka [icon: kafka]: routing.events.v1 via relay
 
 Persistence и outbox находятся после успешного calculation. Если Valhalla не смог построить route, DB aggregate не создаётся.
 
-## 8. Recalculation and revision
+## 8. Пересчёт и версия маршрута
 
 При уходе автомобиля с route или изменении условий можно пересчитать route от current position.
 
 `revision` позволяет:
 - различать старые/newer route events;
-- не применять stale event в Brigade projection;
+- не применять stale event в Brigade проекция;
 - хранить causal ordering без глобальной transaction.
 
-## 9. Why Routing no longer calls Location/Brigade
+## 9. Почему Routing больше не вызывает Location/Brigade напрямую
 
 Текущий Routing `main.go` не создаёт clients к Location и Brigade.
 
@@ -271,15 +271,15 @@ routing.events.v1
 
 Output публикуется Transactional Outbox.
 
-Ticket и Brigade используют routing events для собственных projections/results.
+Ticket и Brigade используют routing events для собственных проекции/results.
 
-## 11. Failure modes
+## 11. Сценарии отказов
 
 - Valhalla timeout/unavailable → gRPC dependency error; не создавать fake route.
-- Kafka down → route transaction всё равно commits, outbox retries.
+- Kafka недоступна → route transaction всё равно commits, outbox выполняет повторные попытки.
 - Duplicate ticket event → inbox prevents repeated side effects.
-- Two concurrent create routes for same ticket → DB partial unique index защищает one-open-route invariant.
-- Recalculation event out of order → revision should be checked consumer-ом.
+- Two concurrent create Маршруты for same ticket → DB partial unique index защищает one-open-route invariant.
+- Recalculation event out of order → revision should be checked потребитель-ом.
 - Persisted JSON contract `calculation/options` требует backward-compatible migrations/versioning при изменении Go structs.
 
 ## 12. Related
@@ -293,7 +293,7 @@ Ticket и Brigade используют routing events для собственн�
 
 ---
 
-## Diagram source files
+## Исходники диаграмм
 
 Эти же диаграммы сохранены отдельно в `.eraserdiagram`, чтобы их можно было редактировать как diagram-as-code:
 

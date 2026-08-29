@@ -1,8 +1,8 @@
-# Reliability & High Availability
+# Отказоустойчивость и высокая доступность
 
-> **Источник истины:** ветка `test`, commit `b944502fd1fd72ad91ab7a8f06851d90e7a5c19e`. Документация сверена с текущим кодом и Kubernetes manifests.
+> **Источник истины:** ветка `test`, commit `b944502fd1fd72ad91ab7a8f06851d90e7a5c19e`. Документация сверена с текущим кодом и манифестами Kubernetes.
 
-## High Availability
+## Высокая доступность
 
 ## API Gateway
 
@@ -22,13 +22,13 @@ CPU target: 70%
 memory target: 80%
 ```
 
-Scale-up stabilization:
+Стабилизация при масштабировании вверх:
 
 ```text
 30s
 ```
 
-Scale-down stabilization:
+Стабилизация при масштабировании вниз:
 
 ```text
 300s
@@ -40,20 +40,20 @@ PDB:
 minAvailable: 1
 ```
 
-Topology spread:
+Распределение pods по топологии:
 
 ```text
 topologyKey: kubernetes.io/hostname
 maxSkew: 1
 ```
 
-## Other application services
+## Остальные прикладные сервисы
 
-Prod overlay не задаёт аналогичный HPA/PDB baseline для всех backend services.
+Prod overlay не задаёт аналогичный HPA/PDB baseline для всех серверная часть services.
 
-Они наследуют base replica configuration.
+Они наследуют базовое количество replicas.
 
-То есть current stateless HA наиболее полно реализован для API Gateway.
+То есть текущая HA-конфигурация stateless-сервисов наиболее полно реализован для API Gateway.
 
 ## Kafka
 
@@ -69,7 +69,7 @@ Production добавляет Kafka PDB.
 
 Location Redis использует replication + Sentinel.
 
-Production добавляет PDB для Sentinel quorum.
+Production добавляет PDB для кворум Sentinel.
 
 ## PostgreSQL
 
@@ -93,9 +93,9 @@ Worker Group 2 x2
 
 ---
 
-## Related documentation
+## Связанные разделы
 
 - [PostgreSQL Platform](../data-platform/postgresql-platform.md)
 - [Ticket Citus Cluster](../data-platform/ticket-citus.md)
-- [Backup & Recovery](../data-platform/backup-recovery.md)
+- [Резервное копирование и восстановление](../data-platform/backup-recovery.md)
 - [Suggested SLOs](../operations/slos.md)

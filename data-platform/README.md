@@ -1,12 +1,12 @@
-# Data Platform
+# Платформа данных
 
-Stateful infrastructure intentionally lives outside the Istio application mesh.
+Инфраструктура с состоянием intentionally lives outside the Istio application mesh.
 
 Main components:
-- [PostgreSQL Platform & PgBouncer](postgresql-platform.md)
+- [PostgreSQL Platform и PgBouncer](postgresql-platform.md)
 - [Ticket Citus Cluster](ticket-citus.md)
-- [Redis Architecture](redis.md)
-- [MinIO & Object Storage](minio.md)
-- [Backup & Recovery](backup-recovery.md)
+- [Архитектура Redis](redis.md)
+- [MinIO и объектное хранилище](minio.md)
+- [Резервное копирование и восстановление](backup-recovery.md)
 
-See [Kubernetes Production Architecture](../architecture/kubernetes-production.md).
+See [Production-архитектура Kubernetes](../architecture/kubernetes-production.md).

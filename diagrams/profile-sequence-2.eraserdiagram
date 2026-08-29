@@ -10,7 +10,7 @@ Profile > PostgreSQL: load certification_type_skills
 loop [label: each mapped skill] {
   Profile > PostgreSQL: create skill grant(source=CERTIFICATION)
 }
-Profile > PostgreSQL: append outbox event
+Profile > PostgreSQL: создать событие в outbox
 Profile > Gateway: certification + skill grants
 Profile --> Kafka [icon: kafka]: profile event via outbox relay
 Kafka --> Brigade [icon: server]: update worker-skill projection

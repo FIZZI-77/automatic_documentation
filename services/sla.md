@@ -1,27 +1,27 @@
-# SLA Service — Detailed Design
+# SLA Service — Подробное устройство
 
-> **Source of truth:** `test` @ `b944502fd1fd72ad91ab7a8f06851d90e7a5c19e`. Страница сверена с текущими models/service/repository/migrations и runtime wiring.
+> **Источник истины:** `test` @ `b944502fd1fd72ad91ab7a8f06851d90e7a5c19e`. Страница сверена с текущими моделями, сервисной логикой, репозиториями данных, миграциями и фактической конфигурацией зависимостей при запуске.
 
 
-## Source layout
+## Структура исходного кода
 
-Основные source-of-truth файлы этого bounded context:
+Основные файлы, определяющие реализацию этого доменного контекста:
 
 ```text
 SLA_Service/
-├── models/                 domain structures, enums, input/result DTO
-├── src/core/service/       business/application logic
-├── src/core/repository/    persistence queries and transactional operations
-├── src/core/handler/       gRPC transport mapping (если выделен отдельной папкой)
-├── src/cmd/server/         bootstrap, dependencies, workers/consumers
+├── models/                 доменные структуры, enum и входные/выходные DTO
+├── src/core/service/       бизнес- и прикладная логика
+├── src/core/repository/    запросы к хранилищу и транзакционные операции
+├── src/core/handler/       преобразование gRPC-транспорта (если выделен отдельной папкой)
+├── src/cmd/server/         инициализация, зависимости, фоновые обработчики/потребители
 └── scheme/                 SQL/ClickHouse migrations
 ```
 
-При расхождении старого README с реализацией приоритет имеют `models`, `src/core/service`, runtime wiring в `src/cmd/server` и `scheme`.
+Если старый README расходится с реализацией, приоритет имеют `models`, `src/core/service`, фактическое подключение зависимостей при запуске в `src/cmd/server` и `scheme`.
 
-## 1. Responsibility
+## 1. Назначение и зона ответственности
 
-SLA Service отделяет **временные обязательства по ticket** от самого Ticket lifecycle.
+SLA Service отделяет **временные обязательства по ticket** от самого Ticket жизненный цикл.
 
 Ticket знает, что заявка `NEW/ASSIGNED/DONE`, а SLA знает:
 - когда должна быть реакция;
@@ -32,7 +32,7 @@ Ticket знает, что заявка `NEW/ASSIGNED/DONE`, а SLA знает:
 
 Это позволяет изменять SLA policies независимо от Ticket code.
 
-## 2. Input/output model
+## 2. Входная и выходная модель
 
 Input:
 
@@ -46,9 +46,9 @@ Output:
 sla.events.v1
 ```
 
-Source of truth для SLA rules/state — PostgreSQL.
+Источник истины для SLA rules/state — PostgreSQL.
 
-## 3. Rule matching
+## 3. Подбор правила
 
 Rules могут иметь nullable dimensions:
 
@@ -78,7 +78,7 @@ global wildcard
 
 Точная сортировка находится в repository/service query logic, но бизнес-смысл именно такой: чем больше dimensions совпало, тем более specific rule.
 
-## 4. Database model
+## 4. Модель данных
 
 ```entity-relationship-diagram
 notation crows-feet
@@ -142,19 +142,19 @@ Policy table. Rule может быть глобальным или scoped на d
 
 | Поле | Тип | Ограничения / default | Зачем нужно |
 | --- | --- | --- | --- |
-| `id` | `UUID` | PK, gen_random_uuid() | Primary key сущности. |
+| `id` | `UUID` | PK, gen_random_uuid() | Первичный ключ сущности. |
 | `name` | `TEXT` | NOT NULL | Человекочитаемое имя rule. |
 | `department_id` | `UUID` | NULL | Optional scope по department. |
-| `category_id` | `UUID` | NULL | Optional scope по Ticket category. |
+| `category_id` | `UUID` | NULL | Optional scope по категория Ticket. |
 | `priority` | `TEXT` | NULL; CHECK | Optional priority `LOW\|MEDIUM\|HIGH\|EMERGENCY`. |
 | `response_seconds` | `BIGINT` | >0 | Максимальное время до реакции. |
 | `resolution_seconds` | `BIGINT` | >= response_seconds | Максимальное время до resolution. |
 | `warning_percent` | `INTEGER` | default 80, 1..99 | На какой доле deadline послать warning. |
 | `active` | `BOOLEAN` | default true | Только active rules участвуют в matching. |
-| `created_at` | `TIMESTAMPTZ` | default now() | Время создания записи; используется для аудита, сортировки и retention/query patterns. |
+| `created_at` | `TIMESTAMPTZ` | default now() | Время создания записи; используется для аудита, сортировки и политик хранения и типовых запросов. |
 | `updated_at` | `TIMESTAMPTZ` | default now() | Время последнего изменения записи. |
 
-**Индексы и query patterns**
+**Индексы и типовые запросы**
 
 - Functional unique index через `COALESCE` запрещает две active rules с одинаковым scope.
 - Scope uniqueness считает NULL wildcard-значением.
@@ -185,28 +185,28 @@ Materialized SLA state для одного ticket.
 | `response_warning_sent` | `BOOLEAN` | default false | Предотвращает повторный warning. |
 | `resolution_warning_sent` | `BOOLEAN` | default false |  |
 | `version` | `INTEGER` | default 1 | Optimistic/versioned state. |
-| `created_at` | `TIMESTAMPTZ` | default now() | Время создания записи; используется для аудита, сортировки и retention/query patterns. |
+| `created_at` | `TIMESTAMPTZ` | default now() | Время создания записи; используется для аудита, сортировки и политик хранения и типовых запросов. |
 | `updated_at` | `TIMESTAMPTZ` | default now() | Время последнего изменения записи. |
 
-**Индексы и query patterns**
+**Индексы и типовые запросы**
 
 - `(status,response_deadline,resolution_deadline)` — deadline scanner.
 - `(department_id,created_at DESC)` — scoped administration/analytics.
 
 ### `sla_history`
 
-Append-style history SLA lifecycle.
+Append-style history SLA жизненный цикл.
 
 | Поле | Тип | Ограничения / default | Зачем нужно |
 | --- | --- | --- | --- |
-| `id` | `UUID` | PK | Primary key сущности. |
+| `id` | `UUID` | PK | Первичный ключ сущности. |
 | `ticket_sla_id` | `UUID` | FK → ticket_slas | Идентификатор связанной сущности. |
 | `ticket_id` | `UUID` | NOT NULL | Логическая ссылка на Ticket Service либо локальный FK внутри Ticket domain. |
 | `event_type` | `TEXT` | NOT NULL | CREATED/RESPONSE_WARNING/BREACHED/etc. |
 | `details` | `TEXT` | default `''` | Diagnostic/domain details. |
-| `occurred_at` | `TIMESTAMPTZ` | default now() | Timestamp доменного события/изменения состояния. |
+| `occurred_at` | `TIMESTAMPTZ` | default now() | Метка времени доменного события или изменения состояния. |
 
-**Индексы и query patterns**
+**Индексы и типовые запросы**
 
 - `(ticket_id,occurred_at DESC)` — ticket SLA timeline.
 
@@ -219,8 +219,8 @@ Inbox/dedup входных Ticket events.
 | `event_id` | `TEXT` | PK | Kafka/domain event identity. |
 | `event_type` | `TEXT` | NOT NULL | Тип доменного/интеграционного события. |
 | `ticket_id` | `UUID` | NOT NULL | Логическая ссылка на Ticket Service либо локальный FK внутри Ticket domain. |
-| `payload` | `JSONB` | NOT NULL | Сериализованное тело события; JSONB позволяет сохранять event contract без жёсткой табличной схемы. |
-| `processed_at` | `TIMESTAMPTZ` | default now() | Время, когда consumer закончил обработку события. |
+| `payload` | `JSONB` | NOT NULL | Сериализованное тело события; JSONB позволяет сохранять контракт события без жёсткой табличной схемы. |
+| `processed_at` | `TIMESTAMPTZ` | default now() | Время, когда потребитель закончил обработку события. |
 
 ### `outbox_events`
 
@@ -228,27 +228,27 @@ SLA output events.
 
 | Поле | Тип | Ограничения / default | Зачем нужно |
 | --- | --- | --- | --- |
-| `id` | `UUID` | PK | Primary key сущности. |
+| `id` | `UUID` | PK | Первичный ключ сущности. |
 | `aggregate_type` | `TEXT` | NOT NULL |  |
 | `aggregate_id` | `UUID` | NOT NULL | Идентификатор связанной сущности. |
 | `event_type` | `TEXT` | NOT NULL | Тип доменного/интеграционного события. |
-| `payload` | `JSONB` | NOT NULL | Сериализованное тело события; JSONB позволяет сохранять event contract без жёсткой табличной схемы. |
-| `status` | `TEXT` | default PENDING | Текущее состояние сущности/процесса; допустимые значения ограничиваются доменной state machine. |
-| `attempts` | `INTEGER` | default 0 | Количество попыток обработки/доставки; используется retry/backoff логикой. |
-| `next_attempt_at` | `TIMESTAMPTZ` | default now() | Не раньше какого момента worker может повторить обработку. |
-| `locked_at` | `TIMESTAMPTZ` | NULL | Время захвата записи worker-ом; помогает координировать конкурентных consumers/workers. |
-| `last_error` | `TEXT` | NULL | Последняя техническая ошибка; нужна для диагностики и retry policy. |
+| `payload` | `JSONB` | NOT NULL | Сериализованное тело события; JSONB позволяет сохранять контракт события без жёсткой табличной схемы. |
+| `status` | `TEXT` | default PENDING | Текущее состояние сущности/процесса; допустимые значения ограничиваются доменной машиной состояний. |
+| `attempts` | `INTEGER` | default 0 | Количество попыток обработки/доставки; используется повторных попыток с задержкой логикой. |
+| `next_attempt_at` | `TIMESTAMPTZ` | default now() | Не раньше какого момента фоновый обработчик может повторить обработку. |
+| `locked_at` | `TIMESTAMPTZ` | NULL | Время захвата записи фоновый обработчик-ом; помогает координировать конкурентных потребители/фоновые обработчики. |
+| `last_error` | `TEXT` | NULL | Последняя техническая ошибка; нужна для диагностики и политики повторных попыток. |
 | `sent_at` | `TIMESTAMPTZ` | NULL | Время успешной публикации/доставки. |
-| `created_at` | `TIMESTAMPTZ` | default now() | Время создания записи; используется для аудита, сортировки и retention/query patterns. |
+| `created_at` | `TIMESTAMPTZ` | default now() | Время создания записи; используется для аудита, сортировки и политик хранения и типовых запросов. |
 
-**Индексы и query patterns**
+**Индексы и типовые запросы**
 
-- `sla_outbox_pending_idx(status,next_attempt_at,created_at)` — retry relay queue.
+- `sla_outbox_pending_idx(status,next_attempt_at,created_at)` — повторная попытка relay queue.
 
 
-## 5. SLA event types
+## 5. Типы событий SLA
 
-Go model содержит:
+Модель в Go содержит:
 
 ```text
 CREATED
@@ -264,7 +264,7 @@ CANCELLED
 
 Эти события формируют отдельный explainable timeline.
 
-## 6. Service methods
+## 6. Методы сервиса
 
 | Метод | Назначение | Ключевая логика |
 | --- | --- | --- |
@@ -280,7 +280,7 @@ CANCELLED
 | `CheckDeadlines` | Фоновый warning/breach scanner. | `FOR UPDATE SKIP LOCKED`, idempotent flags. |
 
 
-## 7. Ticket event processing
+## 7. Обработка событий Ticket
 
 ```sequence-diagram
 typeface clean
@@ -306,7 +306,7 @@ else [label: duplicate] {
 
 Inbox и business update должны быть согласованы так, чтобы повторная доставка Kafka message не повторила warning/history/outbox side effects.
 
-## 8. Deadline scanner
+## 8. Проверка дедлайнов
 
 ```sequence-diagram
 typeface clean
@@ -316,20 +316,20 @@ loop [label: each due SLA] {
   Scanner > Scanner: compute warning/breach transition
   Scanner > PostgreSQL: update flags/version
   Scanner > PostgreSQL: append sla_history
-  Scanner > PostgreSQL: append outbox event
+  Scanner > PostgreSQL: создать событие в outbox
 }
 PostgreSQL > Scanner: commit
 Scanner --> Kafka [icon: kafka]: warning/breach events via relay
 ```
 
 
-`FOR UPDATE SKIP LOCKED` позволяет запустить несколько SLA replicas/workers:
+`FOR UPDATE SKIP LOCKED` позволяет запустить несколько SLA replicas/фоновые обработчики:
 - каждый lock-ит свою порцию due rows;
 - соседняя replica пропускает уже locked row;
 - нет global mutex;
 - горизонтальное масштабирование scanner-а остаётся безопасным.
 
-## 9. Warning latches
+## 9. Флаги отправленных предупреждений
 
 Поля:
 - `response_warning_sent`;
@@ -338,27 +338,27 @@ Scanner --> Kafka [icon: kafka]: warning/breach events via relay
 
 работают как **latches**. Даже если scanner проверит ту же overdue row много раз, domain event не должен публиковаться повторно.
 
-## 10. Recalculation semantics
+## 10. Семантика пересчёта
 
 Если Ticket priority/category/department изменились, SLA может пересчитать rule/deadlines. Такое изменение должно быть отражено `RECALCULATED` history event, а не silently rewrite past obligations.
 
-## 11. Why deadlines are absolute timestamps
+## 11. Почему дедлайны хранятся как абсолютные метки времени
 
 Хранение только `response_seconds` недостаточно. После выбора rule сохраняются `response_deadline`/`resolution_deadline`, потому что:
 - дальнейшее изменение policy не должно ретроактивно менять уже начатый SLA без явного recalculation;
 - scanner получает простой indexed time comparison;
 - audit может объяснить конкретный breach.
 
-## 12. Failure modes
+## 12. Сценарии отказов
 
 - Kafka duplicate → inbox no-op.
 - Scanner crashes after lock → transaction rollback/lock release.
-- Kafka unavailable → SLA state commits + outbox retry.
+- Kafka unavailable → SLA state commits + outbox повторная попытка.
 - No matching custom rule → seeded defaults обеспечивают fallback для priorities.
 - Clock correctness важна: cluster nodes должны иметь sane time synchronization.
 - Rule deletion не должна orphan `ticket_slas.rule_id`.
 
-## 13. Related
+## 13. Связанные разделы
 
 - [Ticket](ticket.md)
 - [Notification](notification.md)
@@ -368,7 +368,7 @@ Scanner --> Kafka [icon: kafka]: warning/breach events via relay
 
 ---
 
-## Diagram source files
+## Исходники диаграмм
 
 Эти же диаграммы сохранены отдельно в `.eraserdiagram`, чтобы их можно было редактировать как diagram-as-code:
 

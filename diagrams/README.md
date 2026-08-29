@@ -1,4 +1,4 @@
-# Eraser Diagram Sources
+# Исходники диаграмм Eraser
 
 В этой папке лежат редактируемые `.eraserdiagram`-источники диаграмм из service documentation.
 

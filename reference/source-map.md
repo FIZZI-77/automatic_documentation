@@ -1,8 +1,8 @@
-# Repository Source Map
+# Карта исходников репозитория
 
-> **Источник истины:** ветка `test`, commit `b944502fd1fd72ad91ab7a8f06851d90e7a5c19e`. Документация сверена с текущим кодом и Kubernetes manifests.
+> **Источник истины:** ветка `test`, commit `b944502fd1fd72ad91ab7a8f06851d90e7a5c19e`. Документация сверена с текущим кодом и манифестами Kubernetes.
 
-## Repository Source Map
+## Карта исходников репозитория
 
 Основные источники:
 
@@ -64,6 +64,6 @@ k8s/overlays/prod/*
 
 ---
 
-## Related documentation
+## Связанные разделы
 
-- [Documentation Maintenance](../operations/documentation-maintenance.md)
+- [Documentation Обслуживание](../operations/documentation-maintenance.md)

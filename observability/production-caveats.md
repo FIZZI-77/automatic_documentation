@@ -1,17 +1,17 @@
-# Production Observability Caveats
+# Ограничения наблюдаемости в production
 
-> **Источник истины:** ветка `test`, commit `b944502fd1fd72ad91ab7a8f06851d90e7a5c19e`. Документация сверена с текущим кодом и Kubernetes manifests.
+> **Источник истины:** ветка `test`, commit `b944502fd1fd72ad91ab7a8f06851d90e7a5c19e`. Документация сверена с текущим кодом и манифестами Kubernetes.
 
-## Observability Production Caveats
+## Ограничения наблюдаемости в production
 
-Current base observability README предупреждает, что telemetry storage ещё не production-retained.
+Current base observability README предупреждает, что хранилище телеметрии ещё не production-retained.
 
-Нужны persistent backends для:
+Нужны постоянные хранилища для:
 - Prometheus;
 - Grafana state;
 - Jaeger history.
 
-Кроме того текущие base configs содержат local environment labels:
+Кроме того текущие base configs содержат метки локального окружения:
 
 ```text
 Prometheus environment = local-ha
@@ -19,16 +19,16 @@ OTel cluster = automatic-system-local
 Filebeat environment = local-ha
 ```
 
-Если использовать их в prod без patches, telemetry metadata будет неверной.
+Если использовать их в prod без patches, метаданные телеметрии будет неверной.
 
-Нужен отдельный production observability overlay.
-
----
-
+Нужен отдельный отдельный production overlay наблюдаемости.
 
 ---
 
-## Related documentation
 
-- [Observability Stack](README.md)
-- [Architecture Caveats](../architecture/caveats-roadmap.md)
+---
+
+## Связанные разделы
+
+- [Стек наблюдаемости](README.md)
+- [Ограничения архитектуры](../architecture/caveats-roadmap.md)

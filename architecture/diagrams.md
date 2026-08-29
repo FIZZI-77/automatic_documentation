@@ -1,15 +1,15 @@
-# Recommended Eraser Diagrams
+# Рекомендуемые диаграммы Eraser
 
-> **Источник истины:** ветка `test`, commit `b944502fd1fd72ad91ab7a8f06851d90e7a5c19e`. Документация сверена с текущим кодом и Kubernetes manifests.
+> **Источник истины:** ветка `test`, commit `b944502fd1fd72ad91ab7a8f06851d90e7a5c19e`. Документация сверена с текущим кодом и манифестами Kubernetes.
 
 Эта страница — backlog диаграмм для Eraser. Основную Kubernetes diagram стоит держать обзорной,
 а сложные flows выносить в отдельные sequence/data/event diagrams.
 
-## Additional Eraser Diagrams
+## Дополнительные диаграммы Eraser
 
 Кроме итоговой Kubernetes diagram полезно добавить:
 
-## System Context
+## Контекст системы
 
 ```text
 Users
@@ -20,17 +20,17 @@ SMTP/FCM
 Valhalla
 ```
 
-## Service Dependency Graph
+## Граф зависимостей сервисов
 
 Только реальные sync gRPC dependencies.
 
-## Kafka Event Flow
+## Поток событий Kafka
 
 ```text
 Producers -> Topics -> Consumers
 ```
 
-## Dispatch Sequence
+## Последовательность Dispatch
 
 ```text
 Client
@@ -43,13 +43,13 @@ Client
  -> Ticket.AssignBrigade
 ```
 
-## Location Telemetry Sequence
+## Последовательность обработки телеметрии Location
 
 ```text
 Transponder
  -> Location HTTP
  -> Redis
- -> history buffer
+ -> буфер истории
  -> PostGIS
 
 offline transition
@@ -85,8 +85,8 @@ Apps / Istio / exporters
 
 ---
 
-## Related documentation
+## Связанные разделы
 
-- [System Overview](system-overview.md)
-- [Service Communication](service-communication.md)
-- [Kafka & Event-Driven Architecture](kafka-event-architecture.md)
+- [Обзор системы](system-overview.md)
+- [Взаимодействие сервисов](service-communication.md)
+- [Kafka и событийная архитектура](kafka-event-architecture.md)

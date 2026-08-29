@@ -1,27 +1,27 @@
-# Department Service — Detailed Design
+# Department Service — Подробное устройство
 
-> **Source of truth:** `test` @ `b944502fd1fd72ad91ab7a8f06851d90e7a5c19e`. Страница сверена с текущими models/service/repository/migrations и runtime wiring.
+> **Источник истины:** `test` @ `b944502fd1fd72ad91ab7a8f06851d90e7a5c19e`. Страница сверена с текущими моделями, сервисной логикой, репозиториями данных, миграциями и фактической конфигурацией зависимостей при запуске.
 
 
-## Source layout
+## Структура исходного кода
 
-Основные source-of-truth файлы этого bounded context:
+Основные файлы, определяющие реализацию этого доменного контекста:
 
 ```text
 Department_Service/
-├── models/                 domain structures, enums, input/result DTO
-├── src/core/service/       business/application logic
-├── src/core/repository/    persistence queries and transactional operations
-├── src/core/handler/       gRPC transport mapping (если выделен отдельной папкой)
-├── src/cmd/server/         bootstrap, dependencies, workers/consumers
+├── models/                 доменные структуры, enum и входные/выходные DTO
+├── src/core/service/       бизнес- и прикладная логика
+├── src/core/repository/    запросы к хранилищу и транзакционные операции
+├── src/core/handler/       преобразование gRPC-транспорта (если выделен отдельной папкой)
+├── src/cmd/server/         инициализация, зависимости, фоновые обработчики/потребители
 └── scheme/                 SQL/ClickHouse migrations
 ```
 
-При расхождении старого README с реализацией приоритет имеют `models`, `src/core/service`, runtime wiring в `src/cmd/server` и `scheme`.
+Если старый README расходится с реализацией, приоритет имеют `models`, `src/core/service`, фактическое подключение зависимостей при запуске в `src/cmd/server` и `scheme`.
 
-## 1. Responsibility
+## 1. Назначение и зона ответственности
 
-Department Service — небольшой, но архитектурно важный bounded context. Он является **единственным владельцем справочника departments**. Остальные сервисы хранят `department_id` как UUID и не создают cross-database FK.
+Department Service — небольшой, но архитектурно важный доменный контекст. Он является **единственным владельцем справочника departments**. Остальные сервисы хранят `department_id` как UUID и не создают cross-database FK.
 
 Это означает:
 
@@ -36,7 +36,7 @@ Ticket.tickets.department_id         -- logical -->
 Department.departments.id
 ```
 
-## 2. Internal architecture
+## 2. Внутреннее устройство
 
 ```text
 gRPC handler
@@ -50,7 +50,7 @@ PostgreSQL
 
 Сервис не должен знать о внутренних таблицах Profile/Brigade/Ticket.
 
-## 3. Domain model
+## 3. Доменная модель
 
 `Department`:
 - `ID`;
@@ -59,7 +59,7 @@ PostgreSQL
 - `Status`;
 - timestamps.
 
-Lifecycle:
+жизненный цикл:
 
 ```text
 ACTIVE -> INACTIVE
@@ -68,7 +68,7 @@ ACTIVE/INACTIVE -> ARCHIVED
 
 `ARCHIVED` означает, что department нельзя использовать для новых operational links. Старые данные в других сервисах сохраняются.
 
-## 4. Database model
+## 4. Модель данных
 
 ```entity-relationship-diagram
 notation crows-feet
@@ -106,14 +106,14 @@ System of record для organizational units.
 
 | Поле | Тип | Ограничения / default | Зачем нужно |
 | --- | --- | --- | --- |
-| `id` | `UUID` | PK | Department ID генерируется application/repository и распространяется как logical reference. |
+| `id` | `UUID` | PK | Department ID генерируется application/repository и распространяется как Логическая ссылка. |
 | `name` | `VARCHAR(255)` | NOT NULL, UNIQUE | Уникальное человекочитаемое имя department. |
 | `description` | `TEXT` | NOT NULL, default `''` | Описание области ответственности. |
 | `status` | `VARCHAR(32)` | default `ACTIVE`, CHECK | `ACTIVE \| INACTIVE \| ARCHIVED`. |
-| `created_at` | `TIMESTAMP` | default now() | Время создания записи; используется для аудита, сортировки и retention/query patterns. |
+| `created_at` | `TIMESTAMP` | default now() | Время создания записи; используется для аудита, сортировки и политик хранения и типовых запросов. |
 | `updated_at` | `TIMESTAMP` | default now() | Время последнего изменения записи. |
 
-**Индексы и query patterns**
+**Индексы и типовые запросы**
 
 - `departments_status_idx` — operational filtering active/inactive/archived.
 - `departments_created_at_idx`, `updated_at_idx` — pagination/sort.
@@ -124,17 +124,17 @@ Transactional Outbox для `departments.events.v1`.
 
 | Поле | Тип | Ограничения / default | Зачем нужно |
 | --- | --- | --- | --- |
-| `id` | `UUID` | PK | Primary key сущности. |
+| `id` | `UUID` | PK | Первичный ключ сущности. |
 | `aggregate_type` | `VARCHAR(100)` | NOT NULL |  |
 | `aggregate_id` | `UUID` | NOT NULL | Идентификатор связанной сущности. |
 | `event_type` | `VARCHAR(100)` | NOT NULL | Тип доменного/интеграционного события. |
-| `payload` | `JSONB` | NOT NULL | Сериализованное тело события; JSONB позволяет сохранять event contract без жёсткой табличной схемы. |
-| `status` | `VARCHAR(50)` | PENDING/PROCESSING/SENT/FAILED | Текущее состояние сущности/процесса; допустимые значения ограничиваются доменной state machine. |
-| `attempts` | `INT` | default 0 | Количество попыток обработки/доставки; используется retry/backoff логикой. |
-| `last_error` | `TEXT` | NULL | Последняя техническая ошибка; нужна для диагностики и retry policy. |
-| `next_attempt_at` | `TIMESTAMP` | default now() | Не раньше какого момента worker может повторить обработку. |
-| `locked_at` | `TIMESTAMP` | NULL | Время захвата записи worker-ом; помогает координировать конкурентных consumers/workers. |
-| `created_at` | `TIMESTAMP` | default now() | Время создания записи; используется для аудита, сортировки и retention/query patterns. |
+| `payload` | `JSONB` | NOT NULL | Сериализованное тело события; JSONB позволяет сохранять контракт события без жёсткой табличной схемы. |
+| `status` | `VARCHAR(50)` | PENDING/PROCESSING/SENT/FAILED | Текущее состояние сущности/процесса; допустимые значения ограничиваются доменной машиной состояний. |
+| `attempts` | `INT` | default 0 | Количество попыток обработки/доставки; используется повторных попыток с задержкой логикой. |
+| `last_error` | `TEXT` | NULL | Последняя техническая ошибка; нужна для диагностики и политики повторных попыток. |
+| `next_attempt_at` | `TIMESTAMP` | default now() | Не раньше какого момента фоновый обработчик может повторить обработку. |
+| `locked_at` | `TIMESTAMP` | NULL | Время захвата записи фоновый обработчик-ом; помогает координировать конкурентных потребители/фоновые обработчики. |
+| `created_at` | `TIMESTAMP` | default now() | Время создания записи; используется для аудита, сортировки и политик хранения и типовых запросов. |
 | `sent_at` | `TIMESTAMP` | NULL | Время успешной публикации/доставки. |
 
 ### `idempotency_keys`
@@ -143,22 +143,22 @@ Transactional Outbox для `departments.events.v1`.
 
 | Поле | Тип | Ограничения / default | Зачем нужно |
 | --- | --- | --- | --- |
-| `id` | `UUID` | PK | Primary key сущности. |
-| `actor_key` | `VARCHAR(128)` | NOT NULL | Стабильный ключ инициатора для scope идемпотентности. |
+| `id` | `UUID` | PK | Первичный ключ сущности. |
+| `actor_key` | `VARCHAR(128)` | NOT NULL | Стабильный ключ инициатора для области идемпотентности. |
 | `operation` | `VARCHAR(100)` | NOT NULL | Имя бизнес-операции, к которой относится idempotency key. |
-| `idempotency_key` | `VARCHAR(128)` | NOT NULL | Ключ повтора запроса, присланный caller-ом. |
-| `request_hash` | `VARCHAR(128)` | NOT NULL | Hash нормализованного запроса; позволяет обнаружить повторное использование ключа с другим payload. |
-| `status` | `VARCHAR(32)` | PROCESSING/COMPLETED/FAILED | Текущее состояние сущности/процесса; допустимые значения ограничиваются доменной state machine. |
+| `idempotency_key` | `VARCHAR(128)` | NOT NULL | Ключ повтора запроса, присланный вызывающей стороной. |
+| `request_hash` | `VARCHAR(128)` | NOT NULL | Хеш нормализованного запроса; позволяет обнаружить повторное использование ключа с другим телом запроса. |
+| `status` | `VARCHAR(32)` | PROCESSING/COMPLETED/FAILED | Текущее состояние сущности/процесса; допустимые значения ограничиваются доменной машиной состояний. |
 | `response` | `JSONB` | NULL | Сохранённый результат завершённой идемпотентной операции. |
 | `error` | `TEXT` | NULL | Сохранённая ошибка операции или генерации. |
 | `resource_type` | `VARCHAR(100)` | NULL | Тип созданного/изменённого ресурса. |
 | `resource_id` | `UUID` | NULL | ID созданного/изменённого ресурса. |
-| `created_at` | `TIMESTAMP` | default now() | Время создания записи; используется для аудита, сортировки и retention/query patterns. |
+| `created_at` | `TIMESTAMP` | default now() | Время создания записи; используется для аудита, сортировки и политик хранения и типовых запросов. |
 | `updated_at` | `TIMESTAMP` | default now() | Время последнего изменения записи. |
 | `expires_at` | `TIMESTAMP` | default +24h | Время истечения срока действия записи/токена/резерва. |
 
 
-## 5. Service methods
+## 5. Методы сервиса
 
 | Метод | Назначение | Правила |
 | --- | --- | --- |
@@ -169,7 +169,7 @@ Transactional Outbox для `departments.events.v1`.
 | `DeleteDepartment` | Удаление/архивация согласно repository semantics. | Не должно ломать logical references в других сервисах. |
 
 
-## 6. Create flow
+## 6. Процесс создания
 
 ```sequence-diagram
 typeface clean
@@ -186,18 +186,18 @@ Department --> Kafka [icon: kafka]: departments.events.v1 via relay
 ```
 
 
-## 7. Why no cross-service foreign keys
+## 7. Зачем это нужно no внешние ключи между базами разных сервисов
 
 Если Profile DB имел бы FK на Department DB, это связало бы:
 - availability databases;
 - migration order;
-- backup/restore lifecycle;
+- backup/restore жизненный цикл;
 - scaling/failover;
-- ownership.
+- владение данными.
 
-Текущая модель вместо этого использует synchronous validation (`GetDepartmentByID`) либо в будущем может перейти на local projection.
+Текущая модель вместо этого использует synchronous validation (`GetDepartmentByID`) либо в будущем может перейти на локальная проекция.
 
-## 8. Events
+## 8. События
 
 Department публикует domain changes в:
 
@@ -205,13 +205,13 @@ Department публикует domain changes в:
 departments.events.v1
 ```
 
-через outbox. Consumers могут строить projection и уйти от direct lookup для read-heavy paths.
+через outbox. потребители могут строить проекция и уйти от direct lookup для read-heavy paths.
 
-## 9. Operational concerns
+## 9. эксплуатационных задач
 
 - `name` unique — rename является domain-significant operation.
 - Архивация предпочтительнее физического удаления.
-- При архивировании department связанные work profiles/brigades/tickets автоматически не исчезают: это отдельные bounded contexts.
+- При архивировании department связанные work profiles/brigades/tickets автоматически не исчезают: это отдельные доменные контексты.
 - Массовая деактивация зависимых сущностей должна оформляться отдельным workflow/saga, а не SQL cascade между сервисами.
 - Outbox lag должен мониториться как integration health.
 
@@ -225,7 +225,7 @@ departments.events.v1
 
 ---
 
-## Diagram source files
+## Исходники диаграмм
 
 Эти же диаграммы сохранены отдельно в `.eraserdiagram`, чтобы их можно было редактировать как diagram-as-code:
 

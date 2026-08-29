@@ -1,38 +1,38 @@
-# System Overview
+# Обзор системы
 
-> **Источник истины:** ветка `test`, commit `b944502fd1fd72ad91ab7a8f06851d90e7a5c19e`. Документация сверена с текущим кодом и Kubernetes manifests.
+> **Источник истины:** ветка `test`, commit `b944502fd1fd72ad91ab7a8f06851d90e7a5c19e`. Документация сверена с текущим кодом и манифестами Kubernetes.
 
-## Executive Summary
+## Краткое описание системы
 
 Automatic System — распределённая микросервисная платформа для управления городскими заявками, работниками и бригадами, диспетчеризацией, геопозиционированием, маршрутами, SLA, файлами, уведомлениями, аудитом, аналитикой, отчётами и объектами городской инфраструктуры.
 
-Основной backend написан на **Go**. Внешний API предоставляется через **API Gateway**, принимающий HTTP/REST и вызывающий внутренние **gRPC/Protobuf** сервисы.
+Основная серверная часть написана на **Go**. Внешний API предоставляется через **API Gateway**, принимающий HTTP/REST и вызывающий внутренние **gRPC/Protobuf** сервисы.
 
-Production architecture разделена на две принципиальные области:
+Production-архитектура разделена на две принципиальные области:
 
-- **Application Service Mesh** — Frontend, API Gateway и stateless Go workloads с Istio sidecars и STRICT mTLS.
-- **Stateful Infrastructure** — PostgreSQL/Patroni, Citus, PgBouncer, Kafka KRaft, Redis, MinIO, ClickHouse и Valhalla. Stateful workloads намеренно находятся вне Istio mesh.
+- **Сетка прикладных сервисов** — Frontend, API Gateway и Go-сервисы без локального состояния с sidecar-контейнерами Istio и STRICT mTLS.
+- **Инфраструктура с состоянием** — PostgreSQL/Patroni, Citus, PgBouncer, Kafka KRaft, Redis, MinIO, ClickHouse и Valhalla. Компоненты с состоянием намеренно находятся вне Istio mesh.
 
 Система сочетает:
-- synchronous gRPC;
-- asynchronous Kafka events;
+- синхронные вызовы gRPC;
+- асинхронные события Kafka;
 - Transactional Outbox;
 - PostgreSQL/PostGIS;
 - Redis;
 - ClickHouse;
-- S3-compatible object storage;
-- OpenTelemetry tracing/metrics;
+- S3-совместимое объектное хранилище;
+- трассировка и метрики OpenTelemetry;
 - Prometheus/Grafana;
-- централизованный logging stack.
+- централизованный сбор логов.
 
-Главный архитектурный принцип: **каждый сервис владеет собственными данными и бизнес-правилами**. Межсервисные UUID являются логическими ссылками, а не cross-service foreign keys.
+Главный архитектурный принцип: **каждый сервис владеет собственными данными и бизнес-правилами**. Межсервисные UUID являются логическими ссылками, а не внешними ключами между базами разных сервисов.
 
 ---
 
-## High-Level Runtime Flow
+## Общий поток выполнения
 
 ```text
-User / Browser
+Пользователь / браузер
       |
       v
 Istio Ingress Gateway
@@ -44,22 +44,22 @@ API Gateway
       |
       | HTTP REST -> gRPC
       v
-Go microservices
+Go-микросервисы
       |
-      +------ synchronous gRPC dependencies
+      +------ синхронные зависимости gRPC
       |
       +------ PostgreSQL / Redis / MinIO / ClickHouse / Valhalla
       |
-      +------ Transactional Outbox / event relay
+      +------ транзакционный outbox / event relay
                     |
                     v
                   Kafka
                     |
                     v
-          asynchronous consumers
+          асинхронные потребители
 ```
 
-Основной Kubernetes namespace:
+Основное пространство имён Kubernetes:
 
 ```text
 automatic-system
@@ -71,7 +71,7 @@ Production overlay включает:
 istio-injection=enabled
 ```
 
-для namespace, после чего stateful Deployments/StatefulSets явно патчатся:
+для пространства имён, после чего stateful Deployments/StatefulSets явно патчатся:
 
 ```text
 sidecar.istio.io/inject=false
@@ -79,72 +79,72 @@ sidecar.istio.io/inject=false
 
 ---
 
-## Service Catalogue
+## Каталог сервисов
 
-| Service | Responsibility | Storage | Sync dependencies | Kafka role |
+| Сервис | Назначение | Хранилище | Синхронные зависимости | Роль в Kafka |
 |---|---|---|---|---|
-| Auth | Identity, JWT, sessions | PostgreSQL | — | producer |
-| Profile | User/work profiles, certifications, effective skills | PostgreSQL | Auth, Department | producer |
-| Department | Department registry | PostgreSQL | — | producer |
-| Brigade | Brigades, members, skills, schedules, zones | PostgreSQL | Department, Profile | producer + consumer |
-| Ticket | Ticket lifecycle, categories | PostgreSQL/Citus | — | producer + consumer |
-| Location | Live positions, history, geo zones | Redis + PostgreSQL/PostGIS | — | producer |
-| Routing | Routes, ETA, ranking | PostgreSQL + Valhalla | Valhalla HTTP | producer + consumer |
-| Dispatch | Brigade selection and assignment orchestration | PostgreSQL | Ticket, Brigade, Location, Routing | no active producer |
-| File | File metadata/object lifecycle | PostgreSQL + MinIO | — | no Kafka |
-| SLA | SLA rules/deadlines | PostgreSQL | — | consumer + producer |
-| Notification | Durable notification + live fan-out | PostgreSQL + Redis | SMTP/FCM | consumer |
-| Audit | Append-only audit model | PostgreSQL | — | consumer |
-| Analytics | Analytical read model | ClickHouse | — | consumer |
-| Report | Async PDF/XLSX/CSV generation | PostgreSQL | Analytics, File | consumer + producer |
-| Asset | Infrastructure registry and failure-risk model | PostgreSQL/PostGIS | — | producer |
+| Auth | Идентификация, JWT, сессии | PostgreSQL | — | производитель |
+| Profile | Пользовательские и рабочие профили, сертификаты, эффективные навыки | PostgreSQL | Auth, Department | производитель |
+| Department | Реестр подразделений | PostgreSQL | — | производитель |
+| Brigade | Бригады, участники, навыки, расписания и зоны | PostgreSQL | Department, Profile | производитель + потребитель |
+| Ticket | Жизненный цикл заявок и категории | PostgreSQL/Citus | — | производитель + потребитель |
+| Location | Текущие позиции, история и геозоны | Redis + PostgreSQL/PostGIS | — | производитель |
+| Routing | Маршруты, ETA, ранжирование | PostgreSQL + Valhalla | Valhalla HTTP | производитель + потребитель |
+| Dispatch | Выбор бригады и оркестрация назначения | PostgreSQL | Ticket, Brigade, Location, Routing | нет активного производителя |
+| File | Метаданные файлов и жизненный цикл объектов | PostgreSQL + MinIO | — | Kafka не используется |
+| SLA | SLA правила и сроки | PostgreSQL | — | потребитель + производитель |
+| Notification | Надёжно сохраняемые уведомления + оперативная рассылка | PostgreSQL + Redis | SMTP/FCM | потребитель |
+| Audit | Неизменяемая модель аудита | PostgreSQL | — | потребитель |
+| Analytics | Аналитическая модель для чтения | ClickHouse | — | потребитель |
+| Report | Асинхронное формирование PDF/XLSX/CSV | PostgreSQL | Analytics, File | потребитель + производитель |
+| Asset | Реестр инфраструктурных объектов и модель риска отказа | PostgreSQL/PostGIS | — | производитель |
 
 ---
 
-## Final Architecture Principle
+## Итоговый архитектурный принцип
 
-Automatic System — не набор CRUD services с произвольными HTTP calls.
+Automatic System — не набор CRUD-сервисов с произвольными HTTP-вызовами.
 
 Архитектура разделяет:
 
 ```text
-Edge orchestration
-Synchronous domain dependencies
-Asynchronous propagation
-Operational hot state
-Transactional sources of truth
-Analytical read models
-Platform/infrastructure concerns
+Оркестрация на пограничном слое
+Синхронные доменные зависимости
+Асинхронное распространение событий
+Оперативное состояние
+Транзакционные источники истины
+Аналитические модели для чтения
+Задачи платформы и инфраструктуры
 ```
 
-Основной interaction model:
+Основная модель взаимодействия:
 
 ```text
-HTTP/REST at the edge
+HTTP/REST на внешней границе
         |
         v
-gRPC inside application layer
+gRPC внутри прикладного слоя
         |
-        +---- local transactional persistence
+        +---- локальное транзакционное сохранение
         |
-        +---- transactional outbox
+        +---- транзакционный outbox
                        |
                        v
                      Kafka
                        |
                        v
-         projections / notifications /
-          analytics / audit / SLA
+         проекции / уведомления /
+          аналитика / аудит / SLA
 ```
 
-Kubernetes и Istio определяют runtime/platform layer, но domain boundaries определяются ownership сервисов, а не deployment primitives.
+Kubernetes и Istio определяют уровень исполнения и платформы, но границы доменов определяются владением данными сервисов, а не примитивами развёртывания.
 
 
 ---
 
-## Related documentation
+## Связанные разделы
 
-- [Ingress & API Gateway](ingress-api-gateway.md)
-- [Service Communication](service-communication.md)
-- [Kubernetes Production Architecture](kubernetes-production.md)
-- [Services Index](../services/README.md)
+- [Входящий трафик и API Gateway](ingress-api-gateway.md)
+- [Взаимодействие сервисов](service-communication.md)
+- [Production-архитектура Kubernetes](kubernetes-production.md)
+- [Индекс сервисов](../services/README.md)

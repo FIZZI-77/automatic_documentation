@@ -1,84 +1,84 @@
-# Consistency & Failure Handling
+# Согласованность данных и обработка отказов
 
-> **Источник истины:** ветка `test`, commit `b944502fd1fd72ad91ab7a8f06851d90e7a5c19e`. Документация сверена с текущим кодом и Kubernetes manifests.
+> **Источник истины:** ветка `test`, commit `b944502fd1fd72ad91ab7a8f06851d90e7a5c19e`. Документация сверена с текущим кодом и манифестами Kubernetes.
 
-## Consistency Model
+## Модель согласованности данных
 
-Система использует несколько consistency models.
+Система использует несколько моделей согласованности данных.
 
-## Local strong consistency
+## Строгая локальная согласованность
 
-Внутри одного service:
+Внутри одного сервиса:
 
 ```text
-domain state + history + outbox
+доменное состояние + история + outbox
 ```
 
-пишутся одной DB transaction.
+записываются в одной транзакции БД.
 
-## Cross-service eventual consistency
+## Межсервисная согласованность в конечном счёте
 
 ```text
-Kafka event
- -> consumer
- -> local projection
+событие Kafka
+ -> потребитель
+ -> локальная проекция
 ```
 
-## Location hot-state model
+## Модель оперативного состояния Location
 
 ```text
-Redis latest state
- -> async history buffer
+последнее состояние Redis
+ -> async буфер истории
  -> PostgreSQL/PostGIS
 ```
 
-Latest operational state в Redis приоритетен для dispatch/routing.
+Актуальное оперативное состояние в Redis приоритетно для dispatch/routing.
 
 ## Analytics
 
 ```text
 Kafka
- -> ClickHouse read model
+ -> модель для чтения ClickHouse
 ```
 
-Analytics не является transactional source of truth.
+Analytics не является транзакционным источником истины.
 
 ---
 
-## Failure Handling
+## Обработка отказов
 
 ## API Gateway
-- request timeout;
-- 503/504 normalization;
-- bounded transient retries;
-- отсутствие unsafe retries arbitrary writes.
+- таймаут запроса;
+- нормализация ошибок 503/504;
+- ограниченные повторные попытки при временных сбоях;
+- отсутствие небезопасных повторных попыток произвольных операций записи.
 
 ## Kafka
-Transactional Outbox защищает DB commit -> broker publication.
+Transactional Outbox защищает переход от фиксации транзакции БД к публикации события в Kafka.
 
-Consumers должны быть idempotent по event/message ID.
+Потребители должны быть идемпотентными по event/message ID.
 
 ## Location
-- duplicate event не применяется повторно;
-- out-of-order sequence отклоняется;
-- Redis Stream сохраняет lost-signal event до Kafka acknowledgement.
+- дублирующееся событие не применяется повторно;
+- нарушение порядка sequence отклоняется;
+- Redis Stream сохраняет событие потери сигнала до подтверждения Kafka.
 
 ## Dispatch
-Compensation:
-- release brigade;
-- cancel route;
-- mark failed operation.
+Компенсация:
+- освободить бригаду;
+- отменить маршрут;
+- пометить операцию как неуспешную.
 
 ## SLA / Report
-`FOR UPDATE SKIP LOCKED` обеспечивает multi-worker coordination.
+`FOR UPDATE SKIP LOCKED` обеспечивает координацию нескольких фоновых обработчиков.
 
 ---
 
 
 ---
 
-## Related documentation
+## Связанные разделы
 
-- [Kafka Architecture](../architecture/kafka-event-architecture.md)
+- [Архитектура Kafka](../architecture/kafka-event-architecture.md)
 - [Dispatch Service](../services/dispatch.md)
 - [Location Service](../services/location.md)

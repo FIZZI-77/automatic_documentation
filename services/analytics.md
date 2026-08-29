@@ -1,27 +1,27 @@
-# Analytics Service — Detailed Design
+# Analytics Service — Подробное устройство
 
-> **Source of truth:** `test` @ `b944502fd1fd72ad91ab7a8f06851d90e7a5c19e`. Страница сверена с текущими models/service/repository/migrations и runtime wiring.
+> **Источник истины:** `test` @ `b944502fd1fd72ad91ab7a8f06851d90e7a5c19e`. Страница сверена с текущими моделями, сервисной логикой, репозиториями данных, миграциями и фактической конфигурацией зависимостей при запуске.
 
 
-## Source layout
+## Структура исходного кода
 
-Основные source-of-truth файлы этого bounded context:
+Основные файлы, определяющие реализацию этого доменного контекста:
 
 ```text
 Analytics_Service/
-├── models/                 domain structures, enums, input/result DTO
-├── src/core/service/       business/application logic
-├── src/core/repository/    persistence queries and transactional operations
-├── src/core/handler/       gRPC transport mapping (если выделен отдельной папкой)
-├── src/cmd/server/         bootstrap, dependencies, workers/consumers
+├── models/                 доменные структуры, enum и входные/выходные DTO
+├── src/core/service/       бизнес- и прикладная логика
+├── src/core/repository/    запросы к хранилищу и транзакционные операции
+├── src/core/handler/       преобразование gRPC-транспорта (если выделен отдельной папкой)
+├── src/cmd/server/         инициализация, зависимости, фоновые обработчики/потребители
 └── scheme/                 SQL/ClickHouse migrations
 ```
 
-При расхождении старого README с реализацией приоритет имеют `models`, `src/core/service`, runtime wiring в `src/cmd/server` и `scheme`.
+Если старый README расходится с реализацией, приоритет имеют `models`, `src/core/service`, фактическое подключение зависимостей при запуске в `src/cmd/server` и `scheme`.
 
-## 1. Responsibility
+## 1. Назначение и зона ответственности
 
-Analytics Service — **event-driven analytical read model**, не source of truth для operational writes.
+Analytics Service — **событийный Аналитическая модель для чтения**, не Источник истины для operational writes.
 
 ```text
 Transactional services
@@ -36,9 +36,9 @@ Transactional services
  ClickHouse
 ```
 
-Он нужен, чтобы dashboards/reports не выполняли тяжёлые aggregation queries по production PostgreSQL databases каждого bounded context.
+Он нужен, чтобы dashboards/reports не выполняли тяжёлые aggregation queries по production PostgreSQL databases каждого доменный контекст.
 
-## 2. Why ClickHouse
+## 2. Зачем используется ClickHouse
 
 Workload Analytics:
 - append-heavy event ingestion;
@@ -49,7 +49,7 @@ Workload Analytics:
 
 Это columnar workload, поэтому ClickHouse подходит лучше OLTP PostgreSQL.
 
-## 3. Data model
+## 3. Модель данных
 
 ```entity-relationship-diagram
 notation crows-feet
@@ -92,7 +92,7 @@ domain_events [icon: bar-chart-3, color: blue] {
 | `brigade_id` | `String` |  | Brigade dimension. |
 | `user_id` | `String` |  | User dimension. |
 | `priority` | `LowCardinality(String)` |  | Ticket priority/event dimension. |
-| `status` | `LowCardinality(String)` |  | Lifecycle status/event dimension. |
+| `status` | `LowCardinality(String)` |  | жизненный цикл status/event dimension. |
 | `latitude` | `Nullable(Float64)` | NULL | Optional geo dimension. |
 | `longitude` | `Nullable(Float64)` | NULL |  |
 | `payload` | `String` |  | Raw/normalized JSON payload for dimensions not promoted to columns. |
@@ -100,7 +100,7 @@ domain_events [icon: bar-chart-3, color: blue] {
 | `ingested_at` | `DateTime64(3,'UTC')` | default now64(3) | Analytics ingestion time. |
 | `version` | `UInt64` |  | ReplacingMergeTree version used for replacement/dedup semantics. |
 
-**Индексы и query patterns**
+**Индексы и типовые запросы**
 
 - `ENGINE = ReplacingMergeTree(version)` — newer version can replace same sorting-key event.
 - `PARTITION BY toYYYYMM(occurred_at)` — time partition pruning.
@@ -108,7 +108,7 @@ domain_events [icon: bar-chart-3, color: blue] {
 - `TTL occurred_at + INTERVAL 5 YEAR DELETE` — built-in retention.
 
 
-## 4. Denormalized dimensions
+## 4. Денормализованные измерения
 
 Поля `ticket_id/department_id/category_id/brigade_id/...` сознательно materialized в fact table.
 
@@ -119,15 +119,15 @@ ClickHouse event
  -> gRPC Department
  -> gRPC Brigade
 ```
-то analytical read model потерял бы смысл.
+то Аналитическая модель для чтения потерял бы смысл.
 
-Event consumer поэтому извлекает commonly queried dimensions при ingest.
+Event потребитель поэтому извлекает commonly queried dimensions при ingest.
 
-## 5. Service methods
+## 5. Методы сервиса
 
 | Метод | Что считает |
 | --- | --- |
-| `Consume` | Преобразует Kafka event в ClickHouse fact row. |
+| `Consume` | Преобразует событие Kafka в ClickHouse fact row. |
 | `Overview` | Created/completed/canceled/active tickets, completion rate, avg response/resolution. |
 | `SLA` | Warnings/breaches/completed и breach rate. |
 | `Breakdown` | Grouped count/percent по выбранному dimension. |
@@ -135,7 +135,7 @@ Event consumer поэтому извлекает commonly queried dimensions п�
 | `AssetSummary` | Asset created/incidents/repeated/repairs/inspections/critical + breakdowns. |
 
 
-## 6. Ingestion and query flow
+## 6. Поток загрузки и запросов
 
 ```sequence-diagram
 typeface clean
@@ -152,18 +152,18 @@ Analytics > Gateway: read model
 ```
 
 
-## 7. Replaying events
+## 7. Повторное проигрывание событий
 
-README прямо указывает, что analytical model можно перестроить через новый Kafka consumer group.
+README прямо указывает, что analytical model можно перестроить через новый Потребитель Kafka group.
 
 Это важное свойство:
 - ClickHouse — derived state;
 - source events находятся в Kafka в пределах retention;
-- новая версия projection может replay history.
+- новая версия проекция может replay history.
 
 Для полного rebuild beyond Kafka retention понадобится durable archive/raw events policy.
 
-## 8. ReplacingMergeTree semantics
+## 8. Семантика ReplacingMergeTree
 
 Sorting key:
 ```text
@@ -179,7 +179,7 @@ UInt64
 
 Но это **eventual physical deduplication**. Query, требующий немедленно collapse duplicates, должен учитывать ClickHouse semantics (`FINAL` или aggregation strategy), иначе кратковременно могут существовать multiple versions до merge.
 
-## 9. Query filters
+## 9. Фильтры запросов
 
 `models.Filter`:
 - `From/To`;
@@ -189,7 +189,7 @@ UInt64
 
 Это соответствует promoted dimensions table и позволяет partition/time + dimension pruning.
 
-## 10. Asset analytics
+## 10. Аналитика Asset
 
 Asset events также проецируются в generic domain table. `AssetSummary` строит:
 - created;
@@ -202,7 +202,7 @@ Asset events также проецируются в generic domain table. `Asset
 
 То есть Analytics не ограничен Ticket domain.
 
-## 11. Current HA status
+## 11. Текущее состояние HA
 
 Current Kubernetes base содержит single ClickHouse workload.
 
@@ -214,13 +214,13 @@ README рекомендует для production-grade HA при подтверж
 
 Это **recommended target**, а не текущая implemented topology.
 
-## 12. Failure modes
+## 12. Сценарии отказов
 
 **ClickHouse down**  
-Kafka consumer lag растёт; transactional services продолжают работать.
+Потребитель Kafka lag растёт; transactional services продолжают работать.
 
-**Consumer bug / bad projection**  
-Создать new consumer group + rebuild fixed read model.
+**потребитель bug / bad проекция**  
+Создать new потребитель group + rebuild fixed модель для чтения.
 
 **Duplicate/reordered events**  
 Version + event identity должны нормализовать representation; business aggregate reconstruction требует event-specific ordering logic.
@@ -228,18 +228,18 @@ Version + event identity должны нормализовать representation;
 **Analytics unavailable**  
 Operational Ticket/Dispatch path не должен зависеть от него. Report generation временно не работает, но core workflow продолжает работать.
 
-## 13. Related
+## 13. Связанные разделы
 
 - [Report Service](report.md)
 - [Asset Service](asset.md)
 - [SLA Service](sla.md)
-- [Kafka Architecture](../architecture/kafka-event-architecture.md)
+- [Архитектура Kafka](../architecture/kafka-event-architecture.md)
 - [Observability](../observability/README.md)
 
 
 ---
 
-## Diagram source files
+## Исходники диаграмм
 
 Эти же диаграммы сохранены отдельно в `.eraserdiagram`, чтобы их можно было редактировать как diagram-as-code:
 

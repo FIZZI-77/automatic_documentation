@@ -1,26 +1,26 @@
-# Automatic System — Architecture Documentation
+# Automatic System — архитектурная документация
 
 Полная архитектурная документация платформы **Automatic System**, подготовленная для **GitHub + Eraser Git Sync**.
 
-**Source of truth:** branch `test`, commit `b944502fd1fd72ad91ab7a8f06851d90e7a5c19e`.
+**Источник истины:** branch `test`, commit `b944502fd1fd72ad91ab7a8f06851d90e7a5c19e`.
 
-## Documentation map
+## Карта документации
 
-### Architecture
+### Архитектура
 
-- [System Overview](architecture/system-overview.md)
-- [Ingress & API Gateway](architecture/ingress-api-gateway.md)
-- [Service Communication](architecture/service-communication.md)
-- [Kafka & Event-Driven Architecture](architecture/kafka-event-architecture.md)
-- [Kubernetes Production Architecture](architecture/kubernetes-production.md)
-- [Security Architecture](architecture/security.md)
-- [Reliability & High Availability](architecture/reliability-ha.md)
-- [Architecture Caveats & Roadmap](architecture/caveats-roadmap.md)
-- [Recommended Eraser Diagrams](architecture/diagrams.md)
+- [Обзор системы](architecture/system-overview.md)
+- [Входящий трафик и API Gateway](architecture/ingress-api-gateway.md)
+- [Взаимодействие сервисов](architecture/service-communication.md)
+- [Kafka и событийная архитектура](architecture/kafka-event-architecture.md)
+- [Production-архитектура Kubernetes](architecture/kubernetes-production.md)
+- [Архитектура безопасности](architecture/security.md)
+- [Отказоустойчивость и высокая доступность](architecture/reliability-ha.md)
+- [Ограничения архитектуры и направления развития](architecture/caveats-roadmap.md)
+- [Рекомендуемые диаграммы Eraser](architecture/diagrams.md)
 
-### Domain Services
+### Доменные сервисы
 
-- [Services Index](services/README.md)
+- [Индекс сервисов](services/README.md)
 - [Auth](services/auth.md)
 - [Profile](services/profile.md)
 - [Department](services/department.md)
@@ -37,42 +37,42 @@
 - [Report](services/report.md)
 - [Asset](services/asset.md)
 
-### Data Platform
+### Платформа данных
 
-- [Data Platform Index](data-platform/README.md)
-- [PostgreSQL Platform & PgBouncer](data-platform/postgresql-platform.md)
+- [Платформа данных Index](data-platform/README.md)
+- [PostgreSQL Platform и PgBouncer](data-platform/postgresql-platform.md)
 - [Ticket Citus Cluster](data-platform/ticket-citus.md)
-- [Redis Architecture](data-platform/redis.md)
-- [MinIO & Object Storage](data-platform/minio.md)
-- [Backup & Recovery](data-platform/backup-recovery.md)
+- [Архитектура Redis](data-platform/redis.md)
+- [MinIO и объектное хранилище](data-platform/minio.md)
+- [Резервное копирование и восстановление](data-platform/backup-recovery.md)
 
 ### Observability
 
-- [Observability Stack](observability/README.md)
-- [Logging / ELK](observability/logging.md)
-- [Production Observability Caveats](observability/production-caveats.md)
+- [Стек наблюдаемости](observability/README.md)
+- [Централизованные логи / ELK](observability/logging.md)
+- [Ограничения наблюдаемости в production](observability/production-caveats.md)
 
-### Operations
+### Эксплуатация
 
 - [CI/CD](operations/cicd.md)
-- [Consistency & Failure Handling](operations/consistency-failure-handling.md)
+- [Согласованность данных и обработка отказов](operations/consistency-failure-handling.md)
 - [Production Hardening](operations/production-hardening.md)
 - [Suggested SLOs](operations/slos.md)
-- [Documentation Maintenance](operations/documentation-maintenance.md)
+- [Documentation Обслуживание](operations/documentation-maintenance.md)
 
-### Reference
+### Справочник
 
-- [Database Schema Index](reference/database-schema-index.md)
-- [Service Method Index](reference/service-method-index.md)
-- [Event Catalog](reference/event-catalog.md)
-- [Data Ownership](reference/data-ownership.md)
+- [Сводная схема БД](reference/database-schema-index.md)
+- [Индекс методов сервисов](reference/service-method-index.md)
+- [Каталог событий](reference/event-catalog.md)
+- [Владение данными](reference/data-ownership.md)
 - [Eraser Diagram Sources](diagrams/README.md)
 
-- [HTTP API Surface](reference/http-api.md)
-- [Port Map](reference/ports.md)
-- [Repository Source Map](reference/source-map.md)
+- [HTTP API](reference/http-api.md)
+- [Карта портов](reference/ports.md)
+- [Карта исходников репозитория](reference/source-map.md)
 
-## How to use with Eraser
+## Как использовать с Eraser
 
 1. Commit this `docs/` directory into the repository.
 2. Connect the repository to Eraser through Git Sync.
@@ -80,7 +80,7 @@
 4. Keep the main Kubernetes architecture diagram on `architecture/system-overview.md` or as a linked Eraser diagram.
 5. Keep detailed sequence/event/data diagrams on `architecture/diagrams.md`.
 
-## Documentation rule
+## Правило актуальности документации
 
 When code and old prose disagree, prefer:
 
