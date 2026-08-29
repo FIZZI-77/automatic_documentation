@@ -1,0 +1,16 @@
+sequence-diagram
+typeface clean
+autoNumber on
+Kafka [icon: kafka] --> Audit [icon: shield-check]: domain event
+Audit > Audit: normalize/sanitize event
+Audit > PostgreSQL [icon: postgresql]: INSERT audit_entries
+alt [label: first topic+event_id] {
+  PostgreSQL > Audit: inserted
+}
+else [label: duplicate] {
+  PostgreSQL > Audit: unique violation -> idempotent no-op
+}
+Admin [icon: user] > Gateway [icon: gateway]: audit query
+Gateway > Audit: List(filter)
+Audit > PostgreSQL: indexed query
+Audit > Gateway: entries

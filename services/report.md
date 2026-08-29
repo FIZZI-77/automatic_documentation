@@ -273,6 +273,80 @@ FAILED  -> retry -> PENDING/PROCESSING
 
 `error` хранит diagnostic reason, но API не должен раскрывать sensitive internal stack/SQL details end user-у.
 
+## Полная бизнес-логика и инварианты
+
+Report Service реализует асинхронную очередь тяжёлых PDF/XLSX/CSV задач. HTTP/gRPC create не ждёт ClickHouse, renderer и MinIO.
+
+### Создание job
+
+`Create` валидирует input и создаёт `PENDING` report. Сохраняются requester, actor roles snapshot, filters, type/format. Snapshot ролей нужен, потому что background worker выполняется позже без исходного request context.
+
+### Доступ
+
+`Get`: owner (`RequestedBy`) либо privileged.
+
+`List`: privileged видит общий набор; обычный actor автоматически ограничивается своими jobs.
+
+`Cancel/Retry` сначала вызывают `Get`, поэтому ownership нельзя обойти прямым operation ID. Невозможный repository transition преобразуется в `ErrInvalidState`.
+
+### `Download`
+
+- доступ проверен;
+- report должен быть `COMPLETED`;
+- `file_id` обязателен;
+- File Service выдаёт presigned URL.
+
+### Worker — `ProcessNext`
+
+1. `repo.Claim` выбирает один job.
+2. Пустая queue (`pgx.ErrNoRows`) → `processed=false`, не ошибка.
+3. Claim переводит job в `PROCESSING`, используя `FOR UPDATE SKIP LOCKED`.
+4. Analytics формирует dataset.
+5. Generator создаёт artifact.
+6. File integration загружает artifact и возвращает `file_id`.
+7. `repo.Complete` → `COMPLETED`.
+8. Любая ошибка → `repo.Fail(reason)`.
+
+```sequence-diagram
+typeface clean
+autoNumber on
+Client [icon: user] > Report [icon: file-text]: Create
+Report > PostgreSQL [icon: postgresql]: PENDING
+Worker [icon: repeat] > PostgreSQL: Claim SKIP LOCKED
+Worker > Analytics [icon: chart]: dataset
+Analytics > Worker: rows/aggregates
+Worker > Generator [icon: file]: PDF/XLSX/CSV
+Worker > File [icon: hard-drive]: upload
+File > Worker: file_id
+Worker > PostgreSQL: COMPLETED(file_id)
+```
+
+### Параллельные workers
+
+`SKIP LOCKED` не даёт двум replicas забрать один job. Horizontal scaling безопасен при условии, что recovery для зависшего PROCESSING состояния настроен repository/операционно.
+
+### Retry
+
+Retry возвращает существующий failed job в очередь, не создавая новый logical report ID. Это сохраняет историю одной задачи.
+
+### Транзакционные границы
+
+PostgreSQL, Analytics и File/MinIO не образуют общую transaction. Возможны partial failures:
+- dataset/render failure → FAILED;
+- upload failure → FAILED;
+- upload успешен, а DB Complete упал → потенциальный orphan object; требуется reconciliation/cleanup;
+- Kafka result publication защищается outbox.
+
+### Ключевые инварианты
+
+- Create не блокируется генерацией;
+- только owner/privileged управляет job;
+- Download только `COMPLETED + file_id`;
+- один job одновременно обрабатывает один worker;
+- failure сохраняется в состоянии job;
+- bytes живут в File/MinIO, а не в Report DB;
+- Ticket получает completion integration через event, не cross-DB write.
+
 ## 12. Сценарии отказов
 
 **Analytics unavailable**  
@@ -308,3 +382,7 @@ Report state commits, outbox delivers completion event later.
 - [`report-erd.eraserdiagram`](../diagrams/report-erd.eraserdiagram)
 - [`report-sequence-2.eraserdiagram`](../diagrams/report-sequence-2.eraserdiagram)
 - [`report-sequence.eraserdiagram`](../diagrams/report-sequence.eraserdiagram)
+
+## Дополнительная схема бизнес-логики
+
+- [`report-business-logic.eraserdiagram`](../diagrams/report-business-logic.eraserdiagram) — основная схема бизнес-процесса.

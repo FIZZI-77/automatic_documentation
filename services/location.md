@@ -310,6 +310,105 @@ Lua update затрагивает несколько Redis keys. Это норм
 
 При переходе на Redis Cluster keys могут попасть в разные hash slots, и multi-key Lua перестанет работать. Тогда понадобится hash-tag key design либо изменение atomicity model.
 
+## Полная бизнес-логика и инварианты
+
+Location Service разделяет оперативное состояние и долговременную историю: Redis отвечает на «где Brigade сейчас?», PostgreSQL/PostGIS — на исторические и пространственные запросы.
+
+### `RecordPosition`
+
+1. `PositionInput.Validate` проверяет identifiers/coordinates.
+2. Repository `SaveCurrentLocation` атомарно применяет dedup/sequence и обновляет Redis state.
+3. Repository возвращает флаг `Duplicate`.
+4. Только новая позиция добавляется в history buffer.
+5. Ошибка history buffer является best-effort failure: уже сохранённая current position не откатывается.
+
+Это сознательная приоритизация operational correctness для Dispatch.
+
+### Дедупликация и порядок
+
+- `event_id` защищает от повторной доставки одного измерения.
+- `sequence` не позволяет старому пакету перезаписать более новую позицию.
+- `recorded_at` — время измерения устройством.
+- `received_at` — время приёма платформой.
+
+### Redis hot state
+
+Одно событие обновляет последнюю позицию, device/vehicle mapping, GEO index, sequence, `last_seen` и signal state. Dispatch использует `AllowStale=false`, поэтому устаревшая телеметрия не должна считаться пригодной для назначения.
+
+### History worker
+
+- bounded memory buffer;
+- batch write в PostgreSQL/PostGIS;
+- periodic flush;
+- graceful shutdown flush.
+
+Текущий K8s config: capacity 10000, batch 500, flush 5s.
+
+### Partition manager
+
+Отдельный worker заранее создаёт будущие месячные partitions истории и периодически проверяет их наличие. Это часть runtime, а не ручная операция DBA каждый месяц.
+
+### Потеря сигнала
+
+Signal monitor запускает `DetectLostSignals`.
+
+Текущий K8s config:
+- `SIGNAL_STALE_AFTER=5m`;
+- `SIGNAL_OFFLINE_AFTER=10m`;
+- scan interval 5s.
+
+Логическая цепочка:
+
+```text
+ONLINE -> STALE -> OFFLINE
+```
+
+На переходе в OFFLINE формируется `BrigadeSignalLost`.
+
+### Redis Stream → Kafka
+
+1. Lost-signal event добавляется в `locations:events`.
+2. `streamrelay` читает consumer group.
+3. Публикует в `locations.events.v1`.
+4. Только после успешной Kafka publication выполняет `XACK/XDEL`.
+
+```sequence-diagram
+typeface clean
+autoNumber on
+Device [icon: radio] > Location [icon: map-pin]: POST /v1/positions
+Location > Redis [icon: database]: dedup + sequence + latest + GEO
+Location > Buffer [icon: layers]: enqueue history
+Buffer --> PostGIS [icon: postgresql]: batch CopyFrom
+SignalMonitor [icon: activity] > Redis: scan last_seen
+alt [label: ONLINE -> OFFLINE] {
+  Redis > Redis: XADD locations:events
+  Relay [icon: repeat] > Redis: XREADGROUP
+  Relay > Kafka [icon: kafka]: locations.events.v1
+  Relay > Redis: XACK + XDEL
+}
+```
+
+### Geo zones
+
+Создание/изменение/удаление разрешено `admin`, `system_admin`, `dispatcher`. Validation выполняется до authorization. Пространственные проверки выполняются PostGIS.
+
+### Redis Sentinel
+
+При `REDIS_MASTER_NAME + REDIS_SENTINEL_ADDRS` используется `redis.NewFailoverClient`. Location спрашивает Sentinel о текущем master вместо жёсткой привязки клиента к одному pod.
+
+Топология: initial master + 2 replicas + 3 Sentinel, quorum 2.
+
+Ограничение текущих manifests: replicas стартуют со статическим `--replicaof redis-location-master`; после failover и пересоздания pod role-bootstrap требует дополнительного hardening/operator-based решения.
+
+### Ключевые инварианты
+
+- старый sequence не перезаписывает новый;
+- duplicate event не создаёт вторую history row;
+- проблема history storage не отменяет current Redis state;
+- stale/offline позиция не используется Dispatch как fresh;
+- lost-signal event создаётся на переходе, а не на каждом scan;
+- event не удаляется из Redis Stream до Kafka acknowledgement.
+
 ## 12. Сценарии отказов
 
 - Redis unavailable: нельзя silently принять последнее состояние, если его негде сохранить; policy должна быть fail/recovery.
@@ -338,3 +437,7 @@ Lua update затрагивает несколько Redis keys. Это норм
 - [`location-erd.eraserdiagram`](../diagrams/location-erd.eraserdiagram)
 - [`location-sequence-2.eraserdiagram`](../diagrams/location-sequence-2.eraserdiagram)
 - [`location-sequence.eraserdiagram`](../diagrams/location-sequence.eraserdiagram)
+
+## Дополнительная схема бизнес-логики
+
+- [`location-business-logic.eraserdiagram`](../diagrams/location-business-logic.eraserdiagram) — основная схема бизнес-процесса.

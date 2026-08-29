@@ -1,0 +1,13 @@
+sequence-diagram
+typeface clean
+autoNumber on
+Dispatch [icon: server] > Ticket [icon: ticket]: AssignBrigade(ticket, brigade)
+Ticket > PostgreSQL [icon: postgresql]: lock/load ticket
+Ticket > Ticket: validate current status + actor
+Ticket > PostgreSQL: BEGIN
+Ticket > PostgreSQL: UPDATE tickets -> ASSIGNED
+Ticket > PostgreSQL: INSERT ticket_status_history
+Ticket > PostgreSQL: INSERT outbox event
+Ticket > PostgreSQL: COMMIT
+Ticket > Dispatch: updated ticket
+Ticket --> Kafka [icon: kafka]: tickets.events.v1 via relay

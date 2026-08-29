@@ -349,6 +349,80 @@ Scanner --> Kafka [icon: kafka]: warning/breach events via relay
 - scanner получает простой indexed time comparison;
 - audit может объяснить конкретный breach.
 
+## Полная бизнес-логика и инварианты
+
+SLA Service строит собственную проекцию дедлайнов из Ticket events и не блокирует жизненный цикл Ticket синхронными вызовами.
+
+### `MatchRule`
+
+Активные rules могут задавать `department_id`, `category_id`, `priority`; `NULL` означает wildcard. SQL выбирает все подходящие rules и сортирует по количеству заданных измерений. Побеждает наиболее специфичное правило; при одинаковой специфичности — наиболее недавно обновлённое.
+
+### Обработка Ticket event
+
+`Consume` требует `event_id` и `ticket_id`. Для `ticket.created/ticket.updated` заранее ищется Rule.
+
+`ApplyEvent` работает в transaction:
+1. `ticket_event_inbox ON CONFLICT DO NOTHING`.
+2. Duplicate event сразу commit-ится без повторного действия.
+3. `ticket_slas` загружается `FOR UPDATE`.
+4. Если SLA отсутствует и Rule найден — создаётся row.
+5. Deadlines = `TicketEvent.CreatedAt + rule duration`.
+6. Записывается history + outbox.
+
+### Response
+
+Первый `ticket.assigned` или `ticket.status_changed` со статусом `ASSIGNED/IN_PROGRESS` фиксирует `responded_at`. Если timestamp позже response deadline, сразу ставится breach. Последующие события не перезаписывают первый response.
+
+### Resolution
+
+`ticket.completed` → `COMPLETED`, `completed_at`, расчёт resolution breach.
+
+`ticket.canceled` → `CANCELLED`, terminal timestamp; active scanner больше не должен обрабатывать эту SLA.
+
+### Изменение правила
+
+На `ticket.updated` новый Rule сравнивается с текущим. Если rule ID изменился, deadlines пересчитываются от исходного `ticket_slas.created_at`, а не от момента update. Поэтому изменение priority не «обнуляет часы».
+
+### Deadline scanner
+
+`CheckDeadlines` выбирает `status='ACTIVE' FOR UPDATE SKIP LOCKED`, поэтому несколько replicas могут безопасно делить работу.
+
+Для response и resolution:
+- deadline passed → breach;
+- иначе достижение `warning_percent` → warning;
+- latch-поля `*_warning_sent` запрещают повтор предупреждения на каждом scan.
+
+Формула:
+
+```text
+warning_at = created_at + (deadline-created_at) * warning_percent / 100
+```
+
+Каждый warning/breach пишет `sla_history` и outbox в той же transaction.
+
+```sequence-diagram
+typeface clean
+autoNumber on
+Kafka [icon: kafka] > SLA [icon: timer]: ticket event
+SLA > PostgreSQL [icon: postgresql]: inbox dedup
+SLA > PostgreSQL: MatchRule + ticket_sla FOR UPDATE
+SLA > PostgreSQL: history + outbox
+Scanner [icon: clock] > PostgreSQL: ACTIVE FOR UPDATE SKIP LOCKED
+Scanner > PostgreSQL: warning/breach latch
+SLA --> Kafka: sla.events.v1
+```
+
+### Ключевые инварианты
+
+- duplicate Ticket event не применяется дважды;
+- один Ticket имеет одну текущую SLA projection;
+- first response timestamp не переписывается;
+- completed/cancelled не сканируется как ACTIVE;
+- один warning каждого типа отправляется максимум один раз;
+- rule выбирается по максимальной специфичности;
+- recalculation сохраняет исходную временную базу;
+- history и outbox атомарны относительно SLA transaction.
+
 ## 12. Сценарии отказов
 
 - Kafka duplicate → inbox no-op.
@@ -375,3 +449,7 @@ Scanner --> Kafka [icon: kafka]: warning/breach events via relay
 - [`sla-erd.eraserdiagram`](../diagrams/sla-erd.eraserdiagram)
 - [`sla-sequence-2.eraserdiagram`](../diagrams/sla-sequence-2.eraserdiagram)
 - [`sla-sequence.eraserdiagram`](../diagrams/sla-sequence.eraserdiagram)
+
+## Дополнительная схема бизнес-логики
+
+- [`sla-business-logic.eraserdiagram`](../diagrams/sla-business-logic.eraserdiagram) — основная схема бизнес-процесса.

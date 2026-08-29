@@ -1,0 +1,23 @@
+sequence-diagram
+typeface clean
+autoNumber on
+Client > Gateway: Confirm reservation
+Gateway > Dispatch: Confirm(operation_id, expected_version)
+Dispatch > PostgreSQL [icon: postgresql]: Load operation
+Dispatch > Ticket: GetTicket and require NEW
+Dispatch > Location: GetCurrentLocation(brigade)
+Dispatch > Routing: CreateRoute
+Routing > Dispatch: route_id
+Dispatch > PostgreSQL: BeginConfirm(version CAS)
+Dispatch > Ticket: AssignBrigade
+alt [label: assignment succeeds] {
+  Ticket > Dispatch: ASSIGNED ticket
+  Dispatch > PostgreSQL: FinishConfirm -> ASSIGNED
+  Dispatch > Gateway: operation
+}
+else [label: any downstream step fails] {
+  Dispatch > Routing: cancel route if created
+  Dispatch > Brigade: SetBrigadeStatus(AVAILABLE)
+  Dispatch > PostgreSQL: SetFailed(reason)
+  Dispatch > Gateway: error
+}

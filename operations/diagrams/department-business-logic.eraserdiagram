@@ -1,0 +1,8 @@
+sequence-diagram
+typeface clean
+autoNumber on
+Admin [icon: user-check] > Department [icon: building]: create / update / deactivate
+Department > PostgreSQL [icon: postgresql]: transaction + outbox
+Department --> Kafka [icon: kafka]: departments.events.v1
+Profile [icon: user] > Department: validate active department
+Brigade [icon: users] > Department: validate active department

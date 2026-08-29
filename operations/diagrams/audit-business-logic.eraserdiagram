@@ -1,0 +1,7 @@
+sequence-diagram
+typeface clean
+autoNumber on
+Kafka [icon: kafka] > Audit [icon: shield]: domain event
+Audit > PostgreSQL [icon: postgresql]: immutable INSERT
+Admin [icon: user-check] > Audit: Get / List
+Audit > PostgreSQL: SELECT only

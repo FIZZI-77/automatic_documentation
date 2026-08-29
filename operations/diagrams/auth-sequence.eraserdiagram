@@ -1,0 +1,13 @@
+sequence-diagram
+typeface clean
+autoNumber on
+Client [icon: user] > Gateway [icon: gateway]: POST /auth/login
+Gateway > Auth [icon: server]: Login(email,password,client metadata)
+Auth > PostgreSQL [icon: postgresql]: Load user + roles
+Auth > Auth: bcrypt.CompareHashAndPassword
+Auth > PostgreSQL: Create session
+Auth > Auth: Sign RSA access JWT
+Auth > Auth: Generate opaque refresh token
+Auth > PostgreSQL: Store refresh token hash
+Auth > Gateway: access + refresh + session_id
+Gateway > Client: tokens

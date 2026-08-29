@@ -195,6 +195,43 @@ recorded_at = audit ingestion time
 
 Разница между ними показывает потребитель lag/outage/replay.
 
+## Полная бизнес-логика и инварианты
+
+Audit Service — независимый неизменяемый журнал доменных событий. Он не находится в критическом write-path исходных сервисов.
+
+### Приём
+
+`Consume` передаёт event writer-порту `Store`. Repository нормализует и сохраняет audit entry с идентичностью event для дедупликации.
+
+### Почему асинхронно
+
+Если Ticket/Auth/Brigade должны были бы синхронно ждать Audit перед commit, outage Audit остановил бы основную бизнес-операцию. Kafka разрывает availability coupling: domain commit завершается локально, Audit догоняет поток событий позже.
+
+### Неизменяемость
+
+Application API предоставляет `Get/List`, а PostgreSQL migration дополнительно запрещает UPDATE/DELETE audit entries trigger-ом. Даже ошибка в service layer не должна сделать историю редактируемой.
+
+```sequence-diagram
+typeface clean
+Domain [icon: server] > Kafka [icon: kafka]: domain event
+Kafka > Audit [icon: shield]: consume
+Audit > PostgreSQL [icon: postgresql]: INSERT immutable entry
+Admin [icon: user-check] > Audit: Get/List
+Audit > PostgreSQL: SELECT only
+```
+
+### Query model
+
+`Get` возвращает конкретную запись. `List` поддерживает фильтры/pagination для расследования. Audit не является authoritative snapshot текущего Ticket/Brigade — он хранит хронологию фактов.
+
+### Ключевые инварианты
+
+- Audit outage не откатывает source transaction;
+- duplicate event не создаёт вторую запись;
+- audit entries не изменяются и не удаляются обычным application path;
+- read methods не имеют side effects;
+- чувствительные payload поля должны проходить sanitization.
+
 ## 10. Сценарии отказов
 
 - Audit PostgreSQL down → Потребитель Kafka stops/doesn't advance; source services continue.
@@ -218,3 +255,7 @@ recorded_at = audit ingestion time
 
 - [`audit-erd.eraserdiagram`](../diagrams/audit-erd.eraserdiagram)
 - [`audit-sequence.eraserdiagram`](../diagrams/audit-sequence.eraserdiagram)
+
+## Дополнительная схема бизнес-логики
+
+- [`audit-business-logic.eraserdiagram`](../diagrams/audit-business-logic.eraserdiagram) — основная схема бизнес-процесса.

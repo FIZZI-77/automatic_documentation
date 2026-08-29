@@ -1,0 +1,8 @@
+sequence-diagram
+typeface clean
+autoNumber on
+Kafka [icon: kafka] > SLA [icon: timer]: ticket event
+SLA > PostgreSQL [icon: postgresql]: inbox dedup + MatchRule + ticket_sla
+Scanner [icon: clock] > PostgreSQL: ACTIVE FOR UPDATE SKIP LOCKED
+SLA > PostgreSQL: warning / breach history + outbox
+SLA --> Kafka: sla.events.v1

@@ -1,0 +1,9 @@
+sequence-diagram
+typeface clean
+autoNumber on
+Client [icon: user] > Gateway [icon: gateway]: Register / Login / Refresh
+Gateway > Auth [icon: shield]: command
+Auth > PostgreSQL [icon: postgresql]: identity/session transaction
+Auth > Profile [icon: user]: provision profile on Register
+Auth > Mail [icon: mail]: verification / reset
+Auth --> Kafka [icon: kafka]: auth.events.v1 via outbox

@@ -1,0 +1,12 @@
+sequence-diagram
+typeface clean
+autoNumber on
+Dispatch > Routing: CreateRoute(ticket, brigade, origin, destination)
+Routing > Valhalla [icon: map]: POST /route
+Valhalla > Routing: polyline + distance + ETA + legs
+Routing > PostgreSQL [icon: postgresql]: BEGIN
+Routing > PostgreSQL: INSERT routes(status=PLANNED, revision=1)
+Routing > PostgreSQL: INSERT outbox routing event
+Routing > PostgreSQL: COMMIT
+Routing > Dispatch: persisted Route
+Routing --> Kafka [icon: kafka]: routing.events.v1 via relay

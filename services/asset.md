@@ -464,6 +464,118 @@ Logical references:
 
 Для дополнительной защиты production-схемы БД можно добавить CHECK constraints, чтобы прямой SQL-запрос или ошибка в приложении не записал невозможное состояние.
 
+## Полная бизнес-логика и инварианты
+
+Asset Service объединяет реестр инфраструктуры и эксплуатационные факты, из которых строится объяснимый прогноз риска отказа.
+
+### Авторизация write-операций
+
+Текущий service layer принимает `p bool` для privileged access в `Create`, `Update`, `ChangeStatus`, `Incident`, `Repair`, `Inspection`, `CreatePlan`, `Recalculate`. При `p=false` возвращается `ErrForbidden`.
+
+Read methods `Get/List/Nearby/Prediction` не используют этот флаг в service layer; внешний access control должен сохраняться на Gateway.
+
+### Создание объекта
+
+`Create` требует `DepartmentID`, `Name`, `Type`, `Geometry`. `Criticality` должна быть в `0..1`. Repository сохраняет Asset и outbox. Generic PostGIS Geometry позволяет point/line/polygon.
+
+### Изменение статуса
+
+`ChangeStatus` принимает actor + reason. Repository обновляет Asset, пишет `asset_status_history` и событие. Эксплуатационный переход должен быть объяснимым: кто и почему его сделал.
+
+### Incident
+
+1. Privileged check.
+2. `RecordIncident` сохраняет факт.
+3. Только после успешного persistence запускается `calculate`.
+4. Возвращаются incident и новая prediction.
+
+Если calculation упал после сохранения incident, сам incident остаётся фактом. Нельзя делать вид, что эксплуатации не было; нужен retry/reconciliation derived risk.
+
+### Repair
+
+Сначала сохраняется завершённый repair и связанные timestamps, затем риск пересчитывается на всей актуальной истории.
+
+### Inspection
+
+`condition_score` строго `0..1`. После сохранения осмотра риск пересчитывается; последняя condition участвует в формуле.
+
+### План обслуживания
+
+`CreatePlan` требует privileged и `interval_days > 0`. Unique `(asset_id,kind)` предотвращает дубли повторяющегося плана одного типа. `Due` возвращает просроченные/наступившие планы.
+
+### Формула риска
+
+`calculate` использует `RiskFacts`:
+- criticality;
+- installation year/service life;
+- incidents за 90 дней;
+- repeat failures;
+- overdue inspection;
+- latest condition.
+
+```text
+criticality:                 criticality * 20
+age/service life:            min(25, ratio * 25)
+incidents/repeats 90 days:   min(25, incidents*7 + repeats*5)
+inspection overdue:          min(15, overdue_days / 10)
+condition:                    (1-condition) * 15
+```
+
+Итог ограничивается 100 и округляется до одного знака.
+
+```text
+<35      LOW
+35-59.9  MEDIUM
+60-74.9  HIGH
+>=75     CRITICAL
+```
+
+Вероятность:
+
+```text
+P(90d) = 1 - exp(-score/55)
+```
+
+Это эвристическая, объяснимая модель, а не ML calibration.
+
+### Factors и recommended action
+
+В `factors` попадают причины: близкий конец service life, повторные failures, overdue inspection, плохая latest condition.
+
+Рекомендации:
+- LOW — обычное плановое обслуживание;
+- MEDIUM — сократить interval осмотров;
+- HIGH — приоритетный осмотр и профилактический repair;
+- CRITICAL — немедленный осмотр и planning replacement.
+
+```sequence-diagram
+typeface clean
+autoNumber on
+Operator [icon: user] > Asset [icon: building]: Incident/Repair/Inspection
+Asset > PostgreSQL [icon: postgresql]: сохранить эксплуатационный факт
+Asset > PostgreSQL: RiskFacts
+Asset > Asset: calculate score + factors
+Asset > PostgreSQL: prediction + risk snapshot + outbox
+Asset --> Kafka [icon: kafka]: assets.events.v1
+```
+
+### `Prediction`
+
+Сначала читается последняя prediction. Если её нет (`ErrNotFound`), calculation запускается лениво. Новый Asset не обязан иметь prediction до первого запроса или эксплуатационного события.
+
+### `Recalculate`
+
+Privileged bulk operation получает IDs по Department/all и последовательно вызывает `calculate`. Возвращается число успешных пересчётов до первой ошибки. Для большого реестра это кандидат на background batch queue.
+
+### Ключевые инварианты
+
+- criticality/condition score — `0..1`;
+- risk score — `0..100`;
+- эксплуатационный факт сохраняется независимо от успеха derived calculation;
+- prediction — производное состояние, а не ручной input;
+- `ticket_id/brigade_id/department_id` — logical references;
+- history/outbox сопровождают значимые domain changes.
+
 ## 13. Сценарии отказов
 
 - Расчёт риска завершается ошибкой после incident persistence: операция сейчас возвращает ошибку после факта; нужна ясная политика транзакций и повторных попыток, чтобы incident не «исчезал».
@@ -488,3 +600,7 @@ Logical references:
 
 - [`asset-erd.eraserdiagram`](../diagrams/asset-erd.eraserdiagram)
 - [`asset-sequence.eraserdiagram`](../diagrams/asset-sequence.eraserdiagram)
+
+## Дополнительная схема бизнес-логики
+
+- [`asset-business-logic.eraserdiagram`](../diagrams/asset-business-logic.eraserdiagram) — основная схема бизнес-процесса.

@@ -1,0 +1,19 @@
+cloud-architecture-diagram
+direction right
+typeface clean
+Transponder [icon: radio, color: blue]
+LocationAPI [label: "Location Service", icon: server, color: blue]
+Redis [icon: redis, color: red]
+HistoryBuffer [label: "Bounded memory buffer", icon: layers, color: orange]
+PostGIS [label: "PostgreSQL/PostGIS", icon: postgresql, color: green]
+RedisStream [label: "Redis Stream locations:events", icon: list, color: red]
+Relay [label: "Kafka relay", icon: send, color: purple]
+Kafka [icon: kafka, color: purple]
+
+Transponder > LocationAPI: POST /v1/positions
+LocationAPI > Redis: atomic current state + GEO + sequence
+LocationAPI > HistoryBuffer: enqueue position
+HistoryBuffer > PostGIS: pgx.CopyFrom batch
+LocationAPI > RedisStream: BrigadeSignalLost only
+RedisStream > Relay: consumer group
+Relay > Kafka: locations.events.v1

@@ -90,3 +90,7 @@ current runtime code
 ```
 
 Then update the documentation and architecture diagrams accordingly.
+
+## Бизнес-логика
+
+- [Индекс бизнес-логики сервисов](reference/business-logic-index.md)

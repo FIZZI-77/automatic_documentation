@@ -1,0 +1,28 @@
+entity-relationship-diagram
+notation crows-feet
+typeface clean
+reports [icon: file-text, color: blue] {
+  id uuid pk
+  requested_by uuid
+  actor_roles text_array
+  name varchar
+  type varchar
+  format varchar
+  status varchar
+  filter jsonb
+  file_id uuid
+  error text
+  attempts int
+  created_at timestamptz
+  updated_at timestamptz
+  completed_at timestamptz
+}
+outbox_events [icon: send, color: green] {
+  id uuid pk
+  aggregate_id uuid
+  event_type text
+  payload jsonb
+  status text
+  attempts int
+  next_attempt_at timestamptz
+}

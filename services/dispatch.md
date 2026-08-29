@@ -54,7 +54,7 @@ Brigade changes Ticket?
 
 ## 3. машиной состояний
 
-```flowchart-diagram
+```flow-chart
 typeface clean
 Pending [label: PENDING, color: blue]
 Reserved [label: RESERVED, color: purple]
@@ -250,6 +250,113 @@ Auto mode:
 
 Документация/диаграммы не должны показывать Dispatch как гарантированного Производитель событий Kafka до появления wiring.
 
+## Полная бизнес-логика и инварианты
+
+Dispatch Service реализует координационную saga без распределённой транзакции. Он не изменяет чужие таблицы напрямую: Ticket, Brigade, Location и Routing остаются владельцами своих данных.
+
+### `Preview`: кандидаты без побочных эффектов
+
+1. Требуется `ticket_id`; `limit > 100` отклоняется.
+2. `getNewTicket` вызывает Ticket Service и требует статус `NEW`.
+3. Из Ticket берутся Department и destination coordinates.
+4. `Brigade.GetAvailableBrigades` возвращает первичный набор.
+5. При отсутствии Brigade возвращается пустой список, а не системная ошибка.
+6. `Location.GetCurrentLocations(... AllowStale=false)` получает только свежие позиции.
+7. Brigade без current position не передаётся в ranking.
+8. `Routing.RankCandidates` получает destination + candidate positions.
+9. Возвращаются rank, ETA, distance, reachable и координаты.
+
+Preview сознательно ничего не резервирует и не переводит Brigade в `BUSY`.
+
+### `Reserve`: повторная проверка перед write
+
+1. Требуются Ticket, Brigade и actor IDs.
+2. TTL ограничен диапазоном 15 секунд — 15 минут.
+3. Создаётся `dispatch_operations` в `PENDING`.
+4. Ticket повторно проверяется как `NEW`.
+5. `CheckBrigadeCanHandleTicket` повторно проверяет Brigade на актуальном состоянии.
+6. `can_handle=false` → conflict с reasons.
+7. Brigade переводится в `BUSY` с причиной `dispatch reservation`.
+8. Repository выполняет CAS-переход `PENDING -> RESERVED` по `version`.
+
+Эта повторная проверка обязательна: Preview может устареть за миллисекунды из-за другого dispatcher-а.
+
+### `AutoDispatch`
+
+1. Вызывает Preview.
+2. Если reachable candidates нет — `ErrNotFound`.
+3. Создаёт automatic operation.
+4. Перебирает ranked candidates.
+5. `reachable=false` пропускается.
+6. Для каждого кандидата вызывается `reserveExisting`.
+7. Ошибка одного candidate не завершает поиск, пока есть следующие.
+8. Первая успешная reservation сразу передаётся в Confirm.
+9. Если все candidates исчерпаны, operation получает `FAILED`.
+
+### `Confirm`
+
+Precondition:
+- operation существует;
+- status=`RESERVED`;
+- `ExpectedVersion` совпадает;
+- `brigade_id` заполнен.
+
+Затем:
+1. Ticket снова обязан быть `NEW`.
+2. Получается свежая current location Brigade.
+3. Routing создаёт persisted Route.
+4. Route ID валидируется.
+5. `BeginConfirm` выполняет CAS-переход с текущей version.
+6. Ticket получает `AssignBrigade`.
+7. При успехе `FinishConfirm` переводит Dispatch operation в `ASSIGNED`.
+
+```sequence-diagram
+typeface clean
+autoNumber on
+Dispatcher [icon: user] > Dispatch [icon: git-branch]: Confirm(id, expected_version)
+Dispatch > PostgreSQL [icon: postgresql]: load RESERVED operation
+Dispatch > Ticket [icon: ticket]: require NEW
+Dispatch > Location [icon: map-pin]: current brigade position
+Dispatch > Routing [icon: route]: CreateRoute
+Routing > Dispatch: route_id
+Dispatch > PostgreSQL: BeginConfirm(version CAS)
+Dispatch > Ticket: AssignBrigade
+alt [label: success] {
+  Ticket > Dispatch: ASSIGNED
+  Dispatch > PostgreSQL: FinishConfirm
+}
+else [label: failure] {
+  Dispatch > Routing: CANCEL route if created
+  Dispatch > Brigade [icon: users]: AVAILABLE
+  Dispatch > PostgreSQL: FAILED(reason)
+}
+```
+
+### Компенсация
+
+Если downstream step ломается после reservation:
+- созданный Route переводится в `CANCELLED`;
+- Brigade освобождается в `AVAILABLE`;
+- operation получает `FAILED + failure_reason`.
+
+`failAndRelease` сначала пытается записать terminal state. Ошибка этого transition не игнорируется, иначе saga потеряет собственное состояние.
+
+### `Cancel`
+
+Cancel разрешён только для `PENDING/RESERVED`, и `ExpectedVersion` должен совпасть. После terminal update зарезервированная Brigade освобождается. `CONFIRMING` не отменяется обычным Cancel: после начала confirm применяется finish/compensation path.
+
+### Инварианты БД
+
+- одна открытая dispatch operation на Ticket;
+- одна активная reservation на Brigade;
+- optimistic `version` защищает Confirm/Cancel;
+- terminal operation не возвращается в рабочий state;
+- `expires_at` позволяет recovery scanner-у находить зависшие операции.
+
+### Неоднозначность сетевых timeout
+
+Timeout не гарантирует, что downstream write не произошёл. Поэтому повтор должен опираться на idempotency/request metadata и фактическое текущее состояние доменов, а unique/CAS constraints остаются последней защитой от двойного назначения.
+
 ## 12. Сценарии отказов
 
 **Brigade became busy between Preview and Reserve**  
@@ -286,3 +393,7 @@ Expected version/transition guards должны сделать operation idempot
 - [`dispatch-flow.eraserdiagram`](../diagrams/dispatch-flow.eraserdiagram)
 - [`dispatch-sequence-2.eraserdiagram`](../diagrams/dispatch-sequence-2.eraserdiagram)
 - [`dispatch-sequence.eraserdiagram`](../diagrams/dispatch-sequence.eraserdiagram)
+
+## Дополнительная схема бизнес-логики
+
+- [`dispatch-business-logic.eraserdiagram`](../diagrams/dispatch-business-logic.eraserdiagram) — основная схема бизнес-процесса.

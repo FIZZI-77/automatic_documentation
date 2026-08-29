@@ -214,6 +214,56 @@ README рекомендует для production-grade HA при подтверж
 
 Это **recommended target**, а не текущая implemented topology.
 
+## Полная бизнес-логика и инварианты
+
+Analytics Service строит производную модель чтения в ClickHouse. Она оптимизирована для агрегатов и отчётов, но не является transactional source of truth.
+
+### Ingestion
+
+`Consume` получает Kafka event и сохраняет нормализованную аналитическую строку через writer port. ClickHouse использует `ReplacingMergeTree(version)`, поэтому повторные версии одного logical event могут схлопываться при merge.
+
+### Денормализация
+
+В read model копируются Department, category, priority, status, timestamps, SLA и Asset dimensions. Это сознательная денормализация: аналитический запрос не должен выполнять distributed joins по operational PostgreSQL разных сервисов.
+
+### Методы чтения
+
+- `Overview` — объём и жизненный цикл Ticket;
+- `SLA` — response/resolution и breach summary;
+- `Breakdown` — группировка по измерению;
+- `Daily` — временной ряд;
+- `AssetSummary` — агрегаты инфраструктурных объектов и risk.
+
+Service methods read-only и логируют duration/ошибки.
+
+```sequence-diagram
+typeface clean
+autoNumber on
+DomainServices [icon: server] > Kafka [icon: kafka]: events
+Kafka > Analytics [icon: chart]: Consume
+Analytics > ClickHouse [icon: database]: analytical projection
+Report [icon: file-text] > Analytics: aggregate query
+Analytics > ClickHouse: GROUP BY / time series
+Analytics > Report: dataset
+```
+
+### Replay
+
+Новый Kafka consumer group может прочитать event history заново и перестроить ClickHouse. Поэтому consumer logic должна переносить duplicates и быть детерминированной относительно event content.
+
+### Eventual consistency
+
+Допустима задержка между source service и ClickHouse. Поэтому Analytics нельзя использовать для write-critical решения вроде «можно ли сейчас назначить Brigade» — такие проверки идут к владельцу домена.
+
+### Ключевые инварианты
+
+- Analytics не пишет в operational databases;
+- задержка read model допустима;
+- duplicate/replay не должен логически удваивать метрики;
+- отсутствие Analytics не блокирует Ticket/Profile/Asset writes;
+- Report читает dataset, но не превращает Analytics в источник бизнес-состояния;
+- текущий ClickHouse deployment не считается HA без отдельной replicated topology.
+
 ## 12. Сценарии отказов
 
 **ClickHouse down**  
@@ -245,3 +295,7 @@ Operational Ticket/Dispatch path не должен зависеть от нег�
 
 - [`analytics-erd.eraserdiagram`](../diagrams/analytics-erd.eraserdiagram)
 - [`analytics-sequence.eraserdiagram`](../diagrams/analytics-sequence.eraserdiagram)
+
+## Дополнительная схема бизнес-логики
+
+- [`analytics-business-logic.eraserdiagram`](../diagrams/analytics-business-logic.eraserdiagram) — основная схема бизнес-процесса.

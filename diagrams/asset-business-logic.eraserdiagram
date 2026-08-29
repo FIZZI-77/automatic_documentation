@@ -1,0 +1,9 @@
+sequence-diagram
+typeface clean
+autoNumber on
+Operator [icon: user] > Asset [icon: building]: Incident / Repair / Inspection
+Asset > PostgreSQL [icon: postgresql]: persist operational fact
+Asset > PostgreSQL: query RiskFacts
+Asset > Asset: calculate risk score + factors
+Asset > PostgreSQL: prediction + risk snapshot + outbox
+Asset --> Kafka [icon: kafka]: assets.events.v1

@@ -1,0 +1,9 @@
+sequence-diagram
+typeface clean
+autoNumber on
+Client [icon: user] > Report [icon: file-text]: Create -> PENDING
+Worker [icon: repeat] > PostgreSQL [icon: postgresql]: Claim SKIP LOCKED
+Worker > Analytics [icon: chart]: dataset
+Worker > Generator [icon: file]: PDF / XLSX / CSV
+Worker > File [icon: hard-drive]: upload artifact
+Worker > PostgreSQL: COMPLETED(file_id)

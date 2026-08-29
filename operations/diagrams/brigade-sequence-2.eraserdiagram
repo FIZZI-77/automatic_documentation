@@ -1,0 +1,12 @@
+sequence-diagram
+typeface clean
+autoNumber on
+Dispatch [icon: server] > Brigade [icon: users]: GetAvailableBrigades
+Brigade > PostgreSQL [icon: postgresql]: filter department/status/skills/zones
+Brigade > Dispatch: candidates
+Dispatch > Brigade: CheckBrigadeCanHandleTicket
+Brigade > PostgreSQL: check status + zone + required skills + roles
+Brigade > Dispatch: CanHandle + reasons
+Dispatch > Brigade: SetBrigadeStatus(BUSY)
+Brigade > PostgreSQL: state transition + history + outbox
+Brigade > Dispatch: reserved

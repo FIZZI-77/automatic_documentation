@@ -1,0 +1,9 @@
+sequence-diagram
+typeface clean
+autoNumber on
+Device [icon: radio] > Location [icon: map-pin]: position
+Location > Redis [icon: database]: dedup + sequence + latest + GEO
+Location > Buffer [icon: layers]: enqueue history
+Buffer --> PostGIS [icon: postgresql]: batch history
+SignalMonitor [icon: activity] > Redis: lost-signal transition
+Redis --> Kafka [icon: kafka]: via Redis Stream relay

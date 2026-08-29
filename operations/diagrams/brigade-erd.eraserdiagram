@@ -1,0 +1,72 @@
+entity-relationship-diagram
+notation crows-feet
+typeface clean
+brigades [icon: users, color: blue] {
+  id uuid pk
+  department_id uuid
+  name varchar
+  status varchar
+  specialization varchar
+}
+brigade_members [icon: user, color: blue] {
+  id uuid pk
+  brigade_id uuid fk
+  user_id uuid
+  profile_id uuid
+  role varchar
+  active bool
+  availability_status varchar
+}
+skills [icon: wrench, color: purple] {
+  id uuid pk
+  code varchar unique
+  name varchar
+  active bool
+}
+brigade_skills {
+  id uuid pk
+  brigade_id uuid fk
+  skill_id uuid fk
+  active bool
+}
+brigade_schedule [icon: calendar, color: orange] {
+  id uuid pk
+  brigade_id uuid fk
+  day_of_week smallint
+  starts_at time
+  ends_at time
+  timezone varchar
+  active bool
+}
+brigade_zones [icon: map, color: green] {
+  id uuid pk
+  brigade_id uuid fk
+  department_id uuid
+  zone geography
+  priority int
+  active bool
+}
+brigade_member_skills [icon: sparkles, color: green] {
+  id uuid pk
+  brigade_id uuid fk
+  member_id uuid fk
+  work_profile_id uuid
+  skill_id uuid
+  source_grant_id uuid
+  active bool
+}
+brigade_route_projection [icon: route, color: purple] {
+  brigade_id uuid pk
+  route_id uuid unique
+  ticket_id uuid
+  route_status varchar
+  revision int
+}
+brigades.id < brigade_members.brigade_id
+brigades.id < brigade_skills.brigade_id
+skills.id < brigade_skills.skill_id
+brigades.id < brigade_schedule.brigade_id
+brigades.id < brigade_zones.brigade_id
+brigades.id < brigade_member_skills.brigade_id
+brigade_members.id < brigade_member_skills.member_id
+brigades.id - brigade_route_projection.brigade_id

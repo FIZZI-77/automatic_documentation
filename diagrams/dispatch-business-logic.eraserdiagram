@@ -1,0 +1,10 @@
+sequence-diagram
+typeface clean
+autoNumber on
+Dispatcher [icon: user] > Dispatch [icon: git-branch]: Preview / Reserve / Confirm
+Dispatch > Ticket [icon: ticket]: require NEW
+Dispatch > Brigade [icon: users]: eligibility + BUSY
+Dispatch > Location [icon: map-pin]: fresh current position
+Dispatch > Routing [icon: route]: create persisted route
+Dispatch > Ticket: AssignBrigade
+Dispatch > PostgreSQL [icon: postgresql]: ASSIGNED or FAILED

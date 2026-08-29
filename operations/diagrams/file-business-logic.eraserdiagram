@@ -1,0 +1,10 @@
+sequence-diagram
+typeface clean
+autoNumber on
+Client [icon: user] > File [icon: file]: Create metadata
+File > PostgreSQL [icon: postgresql]: pending file
+File > MinIO [icon: hard-drive]: presigned PUT
+Client > MinIO: upload bytes
+Client > File: Confirm
+File > MinIO: verify object metadata
+File > PostgreSQL: CONFIRMED or QUARANTINE

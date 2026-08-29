@@ -432,6 +432,133 @@ Domain mutation + outbox event должны попадать в одну transac
 
 Profile events нужны прежде всего Brigade Service, чтобы не делать synchronous Profile lookup в каждом operational check.
 
+## Полная бизнес-логика и инварианты
+
+Profile Service содержит пользовательский профиль, рабочий профиль и квалификации. Identity остаётся в Auth, Department — в Department Service, каталог навыков — в Brigade Service.
+
+### Пользовательский профиль
+
+`CreateUserProfile`:
+1. Валидирует DTO.
+2. Разрешает создание admin либо самому пользователю.
+3. При настроенном `userChecker` проверяет существование Auth user.
+4. Выполняет запись через `runCommand`, поэтому write связан с idempotency/outbox.
+
+`GetUserProfileByID/GetUserProfileByUserID` разрешают admin либо владельца. `GetMyUserProfile` всегда использует `ActorUserID`. `ListUserProfiles` является административной операцией. `UpdateUserProfile` предварительно читает текущий профиль и разрешает изменение admin либо owner.
+
+### Создание и изменение `WorkProfile`
+
+`CreateWorkProfile`:
+- только admin;
+- `UserProfile` должен существовать;
+- целевой Department должен быть активен;
+- затем создаётся WorkProfile и событие через command path.
+
+`ChangeWorkProfileDepartment`:
+- только admin;
+- новый Department обязан быть `ACTIVE`.
+
+`DeactivateWorkProfile`:
+- только admin;
+- переход выполняется repository-операцией, чтобы связанные timestamps/history менялись согласованно.
+
+### Кто может читать WorkProfile
+
+`ensureCanReadWorkProfile` задаёт фактические правила:
+- admin — любой WorkProfile;
+- пользователь — собственный;
+- dispatcher — только WorkProfile своего Department;
+- остальные — `ErrPermissionDenied`.
+
+Department dispatcher-а не доверяется входному request: он разрешается через `ResolveWorkingDepartment`.
+
+### Рабочие статусы
+
+Для обычного worker разрешены только переходы собственной смены:
+
+```text
+ACTIVE    -> ON_SHIFT
+OFF_SHIFT -> ON_SHIFT
+ON_SHIFT  -> OFF_SHIFT
+```
+
+Повторная установка того же статуса разрешена. Admin не ограничивается helper `isWorkerStatusTransitionAllowed`, но repository/model validation остаётся последней защитой.
+
+```flow-chart
+typeface clean
+Active [label: ACTIVE, color: green]
+OnShift [label: ON_SHIFT, color: blue]
+OffShift [label: OFF_SHIFT, color: gray]
+Inactive [label: INACTIVE, color: red]
+Suspended [label: SUSPENDED, color: orange]
+Active > OnShift: worker starts shift
+OffShift > OnShift: worker starts shift
+OnShift > OffShift: worker ends shift
+Active > Inactive: admin
+OnShift > Suspended: admin
+```
+
+### Загрузка сертификата
+
+Перед `UploadWorkProfileCertification`:
+1. Загружается `CertificationType`.
+2. Type должен быть active.
+3. При `requires_file=true` обязателен `certificate_file_id`.
+4. Переданный `expires_at` должен быть в будущем.
+5. Загружается WorkProfile.
+6. Upload разрешён admin, HR или владельцу профиля.
+7. WorkProfile в `INACTIVE`/`SUSPENDED` новые certifications не принимает.
+
+### Проверка сертификата и производные навыки
+
+`VerifyWorkProfileCertification` доступен admin/HR. Repository переводит certification в `VERIFIED` и создаёт derived `work_profile_skill_grants` из `certification_type_skills`.
+
+```sequence-diagram
+typeface clean
+autoNumber on
+Worker [icon: user] > Profile [icon: user]: Upload certification
+Profile > PostgreSQL [icon: postgresql]: PENDING
+HR [icon: user-check] > Profile: Verify
+Profile > PostgreSQL: VERIFIED + derived skill grants + outbox
+Profile --> Kafka [icon: kafka]: profiles.events.v1
+Kafka --> Brigade [icon: users]: update member skill projection
+```
+
+### Reject / Revoke / Expire
+
+- `RejectWorkProfileCertification` — admin/HR.
+- `RevokeWorkProfileCertification` — admin/HR; связанные активные grants отзываются.
+- `ExpireWorkProfileCertifications` — admin или внутренний фоновый вызов; пакетно завершает истёкшие certifications и их grants.
+
+Инвариант: effective skill не должен оставаться активным после прекращения действия certification-источника.
+
+### Ручные навыки
+
+`GrantManualWorkProfileSkill` и `RevokeWorkProfileSkillGrant` доступны admin/HR. `source_type` различает `MANUAL` и `CERTIFICATION`. Уникальные ограничения не дают создавать дублирующие активные grants.
+
+### Effective skills и внутренние проверки
+
+`ListEffectiveWorkProfileSkills`/`CheckWorkProfileHasSkills` доступны admin/HR, владельцу, dispatcher своего Department и internal call.
+
+`BatchListEffectiveWorkProfileSkills` специально ограничен admin/internal call, потому что это массовый интеграционный метод.
+
+`ResolveWorkingDepartment` возвращает operational Department пользователя. `CheckProfileCanJoinBrigade` является authoritative проверкой для Brigade перед добавлением участника.
+
+### Согласованность с Brigade
+
+Profile является источником истины по квалификациям. Brigade поддерживает локальную Kafka-проекцию skills для быстрого чтения, но при write-critical `AddBrigadeMember` выполняется синхронная проверка Profile. Это сочетает eventual consistency и актуальную проверку перед изменением membership.
+
+### Ключевые инварианты
+
+- 1 Auth user → максимум 1 UserProfile;
+- 1 UserProfile → максимум 1 WorkProfile;
+- dispatcher не читает чужой Department;
+- worker не переводит себя произвольно в административные статусы;
+- inactive certification type нельзя использовать для нового документа;
+- обязательный file должен быть приложен;
+- revoked/expired certification не оставляет активные derived grants;
+- ручные и certification grants имеют различимый источник.
+
 ## 10. Сценарии отказов
 
 - Auth/Department unavailable во время write validation → operation должна завершаться dependency error, а не сохранять непроверенную ссылку.
@@ -464,3 +591,7 @@ Profile events нужны прежде всего Brigade Service, чтобы н
 - [`profile-erd.eraserdiagram`](../diagrams/profile-erd.eraserdiagram)
 - [`profile-sequence-2.eraserdiagram`](../diagrams/profile-sequence-2.eraserdiagram)
 - [`profile-sequence.eraserdiagram`](../diagrams/profile-sequence.eraserdiagram)
+
+## Дополнительная схема бизнес-логики
+
+- [`profile-business-logic.eraserdiagram`](../diagrams/profile-business-logic.eraserdiagram) — основная схема бизнес-процесса.

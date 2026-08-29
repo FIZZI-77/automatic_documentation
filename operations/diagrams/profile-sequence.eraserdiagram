@@ -1,0 +1,10 @@
+sequence-diagram
+typeface clean
+autoNumber on
+Gateway > Profile: Create/Change WorkProfile
+Profile > Auth: validate user/account when needed
+Profile > Department: GetDepartmentByID
+Department > Profile: ACTIVE department
+Profile > PostgreSQL: transaction
+Profile > PostgreSQL: work_profile + status/history + outbox
+Profile > Gateway: result

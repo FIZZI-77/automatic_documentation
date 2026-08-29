@@ -1,0 +1,62 @@
+entity-relationship-diagram
+notation crows-feet
+typeface clean
+ticket_categories [icon: tag, color: purple] {
+  id uuid pk
+  code varchar unique
+  name varchar
+  description text
+  is_active bool
+}
+tickets [icon: ticket, color: blue] {
+  department_id uuid pk
+  id uuid pk
+  user_id uuid
+  brigade_id uuid
+  asset_id uuid
+  category_id uuid fk
+  priority varchar
+  status varchar
+  address text
+  latitude float
+  longitude float
+}
+ticket_status_history [icon: history, color: gray] {
+  department_id uuid pk
+  id uuid pk
+  ticket_id uuid fk
+  old_status varchar
+  new_status varchar
+  changed_by uuid
+}
+ticket_reports [icon: file-text, color: orange] {
+  department_id uuid pk
+  id uuid pk
+  ticket_id uuid fk
+  author_user_id uuid
+  description text
+  completion_status text
+  completion_file_id uuid
+}
+ticket_report_files {
+  department_id uuid pk
+  report_id uuid pk
+  file_id uuid pk
+}
+routing_inbox_events [icon: inbox, color: green] {
+  event_id uuid pk
+  event_type varchar
+  topic varchar
+  payload jsonb
+}
+outbox_events [icon: send, color: green] {
+  id uuid pk
+  aggregate_id uuid
+  event_type varchar
+  payload jsonb
+  status varchar
+}
+ticket_categories.id < tickets.category_id
+tickets.id < ticket_status_history.ticket_id
+tickets.id < ticket_reports.ticket_id
+ticket_reports.id < ticket_report_files.report_id

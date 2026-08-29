@@ -1,0 +1,18 @@
+sequence-diagram
+typeface clean
+autoNumber on
+Client [icon: user] > Gateway [icon: gateway]: POST /reports/create
+Gateway > Report [icon: file-text]: Create(type,format,filter,actor)
+Report > PostgreSQL [icon: postgresql]: INSERT report(PENDING)
+Report > Gateway: report_id
+Worker [icon: cpu] > PostgreSQL: Claim next PENDING FOR UPDATE SKIP LOCKED
+Worker > Analytics [icon: bar-chart-3]: Build dataset
+Analytics > Worker: rows
+Worker > Generator [icon: file-cog]: Generate PDF/XLSX/CSV
+Generator > Worker: artifact bytes
+Worker > File [icon: file]: Upload generated artifact
+File > MinIO [icon: minio]: object storage
+File > Worker: file_id
+Worker > PostgreSQL: status=COMPLETED, file_id
+Worker > PostgreSQL: outbox event
+Worker --> Kafka [icon: kafka]: reports.events.v1

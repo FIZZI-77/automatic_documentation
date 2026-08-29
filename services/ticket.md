@@ -58,7 +58,7 @@ EMERGENCY
 
 жизненный цикл:
 
-```flowchart-diagram
+```flow-chart
 typeface clean
 New [label: "NEW", color: blue]
 Assigned [label: "ASSIGNED", color: purple]
@@ -429,6 +429,111 @@ Terminal tickets получают retention indexes:
 
 Это позволяет строить background archival/purge без full-table scan.
 
+## Полная бизнес-логика и инварианты
+
+Ticket Service — authoritative владелец заявки и её жизненного цикла. Dispatch организует назначение, но только Ticket фиксирует `brigade_id/status`.
+
+### Создание `CreateTicket`
+
+1. Валидируется input.
+2. Если actor не privileged, `UserID` должен совпадать с `ActorUserID`.
+3. Write проходит через idempotency.
+4. Repository создаёт Ticket, status history и outbox в своей транзакционной границе.
+
+Обычный пользователь не может создать заявку от имени другого пользователя.
+
+### Чтение
+
+`GetTicket` после загрузки вызывает `canReadTicket`. Доступ определяется владельцем, privileged role либо подтверждённой Brigade worker-а.
+
+Та же модель используется для истории и связанных work reports.
+
+### `ListTickets`
+
+Role scope нормализуется до repository-запроса:
+- worker обязан иметь `ActorUserID` и `ActorBrigadeID`;
+- непривилегированный пользователь ограничивается собственными Ticket;
+- privileged roles используют расширенные фильтры.
+
+### Обновление
+
+`UpdateTicket` идемпотентен. Проверки, зависящие от текущего состояния строки, выполняются repository/domain path максимально близко к `UPDATE`, чтобы избежать race между предварительным SELECT и записью.
+
+### `ChangeTicketStatus`
+
+Privileged actor использует общий domain transition.
+
+Для worker service разрешает только специальный сценарий:
+- target = `IN_PROGRESS`;
+- `ActorBrigadeID` обязателен;
+- Ticket загружается;
+- его `brigade_id` должен совпасть с actor Brigade.
+
+Worker другой Brigade не может начать работу по чужому Ticket.
+
+### `AssignBrigade`
+
+- только privileged path;
+- вызывается Dispatch во время Confirm;
+- repository проверяет текущий Ticket state и фиксирует history/outbox;
+- операция проходит idempotency.
+
+### `CancelTicket`
+
+1. Загружается текущий Ticket.
+2. Privileged actor может отменять согласно domain rules.
+3. Непривилегированный actor должен быть владельцем (`CanceledBy == ticket.UserID`).
+4. Repository выполняет transition в `CANCELED`, history и outbox.
+
+### `CompleteTicket`
+
+Для worker:
+- `ActorBrigadeID` обязателен;
+- текущий Ticket должен быть назначен этой Brigade.
+
+Только после этого repository выполняет completion transition.
+
+```flow-chart
+typeface clean
+New [label: NEW, color: blue]
+Assigned [label: ASSIGNED, color: purple]
+InProgress [label: IN_PROGRESS, color: orange]
+Done [label: DONE, color: green]
+Canceled [label: CANCELED, color: gray]
+New > Assigned: AssignBrigade
+Assigned > InProgress: worker starts
+InProgress > Done: CompleteTicket
+New > Canceled: owner/admin
+Assigned > Canceled: domain rule
+InProgress > Canceled: domain rule
+```
+
+Точные transition predicates окончательно проверяются repository/domain layer.
+
+### Work reports
+
+Создать work report можно только для Ticket в `ASSIGNED` или `IN_PROGRESS`.
+- privileged role — разрешена;
+- worker — только если Ticket назначен его Brigade.
+
+### Event-driven integrations
+
+Ticket публикует `tickets.events.v1`, consumes `routing.events.v1` и `reports.events.v1`. Inbox tables дают dedup. Routing/Report не пишут Ticket DB напрямую.
+
+### Конкурентный доступ
+
+Idempotency защищает от сетевых повторов, а repository state predicates/constraints — от параллельных конкурирующих переходов. Эти механизмы решают разные проблемы и нужны одновременно.
+
+### Ключевые инварианты
+
+- user создаёт Ticket только от своего имени;
+- worker читает/меняет Ticket только в рамках своей Brigade;
+- worker начинает и завершает только назначенный своей Brigade Ticket;
+- assignment проходит через privileged path;
+- каждый жизненно важный status transition оставляет history;
+- async Routing/Report events применяются идемпотентно;
+- повтор write request не создаёт второй логический transition.
+
 ## 12. Сценарии отказов
 
 - Kafka publish failure после DB commit: outbox удерживает event.
@@ -457,3 +562,7 @@ Terminal tickets получают retention indexes:
 - [`ticket-flow.eraserdiagram`](../diagrams/ticket-flow.eraserdiagram)
 - [`ticket-sequence-2.eraserdiagram`](../diagrams/ticket-sequence-2.eraserdiagram)
 - [`ticket-sequence.eraserdiagram`](../diagrams/ticket-sequence.eraserdiagram)
+
+## Дополнительная схема бизнес-логики
+
+- [`ticket-business-logic.eraserdiagram`](../diagrams/ticket-business-logic.eraserdiagram) — основная схема бизнес-процесса.

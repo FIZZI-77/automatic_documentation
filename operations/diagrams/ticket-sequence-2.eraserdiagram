@@ -1,0 +1,16 @@
+sequence-diagram
+typeface clean
+autoNumber on
+Worker > Gateway: Create work report
+Gateway > Ticket: CreateWorkReport
+Ticket > PostgreSQL: validate ticket/brigade access
+Ticket > PostgreSQL: INSERT ticket_reports + file links
+opt [label: completion report requested] {
+  Ticket > PostgreSQL: completion_status=PENDING + deadline
+  Ticket --> Kafka: request/report event
+  Kafka --> Report: generate completion artifact
+  Report > File: store generated file
+  Report --> Kafka: reports.events.v1
+  Kafka --> Ticket: completion result
+  Ticket > PostgreSQL: set completion_file_id + COMPLETED
+}

@@ -1,0 +1,9 @@
+sequence-diagram
+typeface clean
+autoNumber on
+Worker [icon: user] > Profile [icon: user]: upload certification
+Profile > PostgreSQL [icon: postgresql]: PENDING certification
+HR [icon: user-check] > Profile: verify
+Profile > PostgreSQL: VERIFIED + skill grants + outbox
+Profile --> Kafka [icon: kafka]: profiles.events.v1
+Kafka --> Brigade [icon: users]: update skill projection

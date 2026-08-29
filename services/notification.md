@@ -392,6 +392,103 @@ Preferences определяют delivery channels, но не обязатель
 
 Для critical system notifications policy может отдельно определять channels, которые нельзя полностью отключить.
 
+## Полная бизнес-логика и инварианты
+
+Notification Service превращает доменные события в долговечные уведомления и отдельные попытки доставки по каналам.
+
+### Фильтрация событий
+
+`Consume` игнорирует событие, если `isUserFacingEvent(type)==false`. Технические события не должны автоматически превращаться в пользовательские уведомления.
+
+### Поиск получателей
+
+`ResolveRecipients` собирает UUID из `user_id`, `owner_user_id`, `assigned_user_id`. Для Ticket дополнительно поддерживается `ticket_recipients` projection: на `tickets.events.v1` сохраняются owner/department/brigade identifiers, чтобы последующие события с неполным payload всё равно могли найти владельца Ticket.
+
+Получатели дедуплицируются до создания notifications.
+
+### Durable notification + deliveries
+
+`Repository.Dispatch` выполняется одной PostgreSQL transaction:
+1. event → `event_inbox ON CONFLICT DO NOTHING`;
+2. duplicate event не создаёт повторные уведомления;
+3. для каждого recipient загружаются preferences;
+4. при отсутствии preferences default: IN_APP/PUSH/EMAIL включены;
+5. рендерится template;
+6. `notifications` создаётся с unique `(event_id,user_id)`;
+7. по preferences создаются `deliveries`;
+8. PUSH создаётся для всех active device tokens;
+9. transaction commit.
+
+После commit Service best-effort публикует уведомление в Redis Pub/Sub. Ошибка live publish не откатывает PostgreSQL.
+
+### Шаблоны
+
+Template ищется по `(event_type, channel, active)`. Если шаблон не найден, fallback использует event type как заголовок и простое тело. `{{key}}` заменяется только строковыми значениями payload.
+
+### Минимизация данных
+
+`safeData` переносит только identifiers `ticket_id`, `ticket_sla_id`, `department_id`, `status`, `event_type`. Полный Kafka payload не копируется в пользовательское data.
+
+### Фоновая доставка
+
+`ClaimDelivery` выбирает:
+- `PENDING/FAILED`, у которых наступил `next_attempt_at`;
+- либо зависший `PROCESSING` с lock старше 5 минут;
+- только `attempts < 8`;
+- через `FOR UPDATE SKIP LOCKED`.
+
+После claim status → `PROCESSING`, attempts увеличивается.
+
+Успех:
+- `SENT`;
+- provider id;
+- очистка error/lock.
+
+Ошибка:
+- `FAILED`, пока attempts < 8;
+- `DEAD` после восьмой попытки;
+- backoff = `2^min(attempts,8)` секунд.
+
+Permanent PUSH failure деактивирует device token.
+
+### Kafka consumer и DLQ
+
+Consumer использует manual commit. Invalid JSON, отсутствующий `event_type` либо ошибка `Consume` отправляют original message в `<topic>.dlq` с headers error/original topic/partition/offset. После успешной DLQ publication исходный offset commit-ится. Poison message не блокирует partition бесконечно.
+
+```sequence-diagram
+typeface clean
+autoNumber on
+Kafka [icon: kafka] > Consumer [icon: inbox]: FetchMessage
+Consumer > Notification [icon: bell]: Consume
+Notification > PostgreSQL [icon: postgresql]: inbox + recipients + notification + deliveries
+Notification --> Redis [icon: database]: live publish
+Worker [icon: repeat] > PostgreSQL: ClaimDelivery SKIP LOCKED
+Worker > Provider [icon: send]: EMAIL/PUSH/IN_APP
+alt [label: success] {
+  Worker > PostgreSQL: SENT
+}
+else [label: temporary failure] {
+  Worker > PostgreSQL: FAILED + backoff
+}
+else [label: attempts >= 8] {
+  Worker > PostgreSQL: DEAD
+}
+```
+
+### WebSocket
+
+Redis Pub/Sub — только live transport. PostgreSQL — source of truth. После reconnect клиент может восстановить всё через `List`; `MarkRead/MarkAllRead` меняют durable state.
+
+### Ключевые инварианты
+
+- один `(event_id,user_id)` → максимум одно notification;
+- duplicate event не применяется повторно;
+- live failure не теряет durable notification;
+- один delivery claim-ится одним worker;
+- максимум 8 attempts;
+- permanent invalid PUSH token деактивируется;
+- DLQ позволяет consumer продолжить работу после poison message.
+
 ## 12. Сценарии отказов
 
 **Redis down**  
@@ -426,3 +523,7 @@ Inbox/unique constraint → no duplicate notification.
 - [`notification-erd.eraserdiagram`](../diagrams/notification-erd.eraserdiagram)
 - [`notification-sequence-2.eraserdiagram`](../diagrams/notification-sequence-2.eraserdiagram)
 - [`notification-sequence.eraserdiagram`](../diagrams/notification-sequence.eraserdiagram)
+
+## Дополнительная схема бизнес-логики
+
+- [`notification-business-logic.eraserdiagram`](../diagrams/notification-business-logic.eraserdiagram) — основная схема бизнес-процесса.

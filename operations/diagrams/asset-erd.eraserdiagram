@@ -1,0 +1,77 @@
+entity-relationship-diagram
+notation crows-feet
+typeface clean
+assets [icon: building-2, color: blue] {
+  id uuid pk
+  external_id text unique
+  department_id uuid
+  type text
+  name text
+  address text
+  district text
+  municipality text
+  geometry geometry
+  status text
+  installation_year int
+  service_life_years int
+  criticality float
+  risk_score float
+  risk_level text
+}
+asset_status_history [icon: history, color: gray] {
+  id uuid pk
+  asset_id uuid fk
+  old_status text
+  new_status text
+  reason text
+  changed_by uuid
+}
+asset_incidents [icon: alert-triangle, color: red] {
+  id uuid pk
+  asset_id uuid fk
+  ticket_id uuid
+  failure_type text
+  priority text
+  repeated bool
+  occurred_at timestamptz
+}
+asset_repairs [icon: wrench, color: orange] {
+  id uuid pk
+  asset_id uuid fk
+  incident_id uuid
+  ticket_id uuid
+  brigade_id uuid
+  duration_minutes int
+  completed_at timestamptz
+}
+asset_inspections [icon: clipboard-check, color: green] {
+  id uuid pk
+  asset_id uuid fk
+  inspector_user_id uuid
+  condition_score float
+  defect_found bool
+  inspected_at timestamptz
+}
+maintenance_plans [icon: calendar, color: purple] {
+  id uuid pk
+  asset_id uuid fk
+  kind text
+  interval_days int
+  next_due_at timestamptz
+  active bool
+}
+failure_predictions [icon: activity, color: red] {
+  id uuid pk
+  asset_id uuid fk
+  risk_score float
+  risk_level text
+  failure_probability_90d float
+  factors jsonb
+  recommended_action text
+}
+assets.id < asset_status_history.asset_id
+assets.id < asset_incidents.asset_id
+assets.id < asset_repairs.asset_id
+assets.id < asset_inspections.asset_id
+assets.id < maintenance_plans.asset_id
+assets.id < failure_predictions.asset_id

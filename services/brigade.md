@@ -547,6 +547,114 @@ Ticket жизненный цикл events помогают синхронизи�
 
 Domain write должен быть совместим с idempotency key и Transactional Outbox. Повторный Gateway request не должен создать второго member/status transition, а publish failure не должен откатить уже committed business state.
 
+## Полная бизнес-логика и инварианты
+
+Brigade Service владеет Brigade aggregate, участниками, навыками, расписанием и зонами обслуживания. Для Dispatch статус `AVAILABLE` означает фактическую готовность, а не только значение поля.
+
+### Создание Brigade
+
+1. Валидируется input.
+2. Проверяется actor role/Department scope.
+3. Department Service вызывается синхронно; временные ошибки допускают ограниченный retry.
+4. Department обязан иметь статус `ACTIVE`.
+5. Repository создаёт Brigade; duplicate возвращается как `ErrAlreadyExists`.
+
+### Чтение и scope
+
+`GetBrigadeByID`:
+- admin/dispatcher проходят Department-check;
+- worker может читать свою активную Brigade через `GetBrigadeByUserID(OnlyActive=true)`.
+
+`ListBrigades`:
+- admin видит общий набор;
+- dispatcher автоматически ограничивается своим Department;
+- произвольная роль не может обойти organizational scope.
+
+### Статус и readiness
+
+`SetBrigadeStatus` загружает текущую Brigade, проверяет права и запускает `checkStatusReadiness`.
+
+Для перехода в `ACTIVE` repository возвращает причины базовой неготовности. Для `AVAILABLE` дополнительно запрещено исходное состояние `INACTIVE/ARCHIVED`, после чего выполняется более строгий readiness check.
+
+```flow-chart
+typeface clean
+Inactive [label: INACTIVE, color: gray]
+Active [label: ACTIVE, color: blue]
+Available [label: AVAILABLE, color: green]
+Busy [label: BUSY, color: orange]
+OnRoute [label: ON_ROUTE, color: purple]
+OnSite [label: ON_SITE, color: purple]
+Archived [label: ARCHIVED, color: red]
+Inactive > Active: readiness OK
+Active > Available: readiness OK
+Available > Busy: dispatch reservation
+Busy > OnRoute: assigned
+OnRoute > OnSite: arrived
+Busy > Available: release/compensation
+Active > Archived: admin
+```
+
+### Добавление участника
+
+`AddBrigadeMember` выполняет цепочку:
+1. Validate input и Brigade scope.
+2. Если Profile integration обязательна, отсутствие Profile client → `ErrDependencyUnavailable`.
+3. `Profile.CheckProfileCanJoinBrigade` должен вернуть `allowed=true`.
+4. Из ответа берутся canonical `user_id/work_profile_id`.
+5. Profile отдаёт effective skills.
+6. Skills преобразуются в локальную `brigade_member_skills` projection.
+7. Проверяется, что user ещё не имеет другой активной membership.
+8. Repository транзакционно создаёт membership/history/projection rows.
+
+Инвариант: один user не должен одновременно состоять в двух активных Brigade.
+
+### Удаление участника
+
+`RemoveBrigadeMember` выполняет `checkCanRemoveMember`. Текущие tests отдельно защищают случай удаления последнего активного участника. Активная Brigade не должна остаться формально доступной без рабочего состава.
+
+### Роли и доступность участников
+
+`ChangeBrigadeMemberRole` и `SetBrigadeMemberAvailability` проходят через доменные repository-операции и историю, а не прямой SQL patch.
+
+### Навыки
+
+Brigade владеет глобальным каталогом `skills` и `brigade_skills`. Навыки работников приходят из Profile как проекция и не становятся самостоятельным источником истины.
+
+### `CheckBrigadeCanHandleTicket`
+
+Проверка объединяет:
+- Department;
+- status/readiness;
+- required skills;
+- service zone/coordinates;
+- прочие причины repository readiness.
+
+Dispatch вызывает её повторно непосредственно перед Reserve: Preview может устареть из-за параллельного назначения.
+
+### Расписание и зоны
+
+Archived Brigade не должна получать новые operational settings. `CreateBrigadeZone` дополнительно требует совпадения `zone.department_id == brigade.department_id`. Геопроверки выполняются PostGIS.
+
+### Kafka projections
+
+Brigade consumes:
+- `profiles.events.v1` — worker/profile skills;
+- `routing.events.v1` — route projection;
+- `tickets.events.v1` — ticket lifecycle.
+
+Inbox/dedup tables позволяют повторно получить Kafka message без повторного применения domain change.
+
+### Ключевые инварианты
+
+- Brigade принадлежит одному Department;
+- создать Brigade можно только в активном Department;
+- `AVAILABLE` требует readiness;
+- archived Brigade не участвует в operational mutations;
+- один user — максимум одна активная membership;
+- нельзя безусловно удалить последнего активного member;
+- zone Department совпадает с Brigade Department;
+- Dispatch повторно валидирует Brigade перед `BUSY`.
+
 ## 12. Сценарии отказов
 
 - Department/Profile unavailable на write validation: fail closed для создания несогласованной entity.
@@ -575,3 +683,7 @@ Domain write должен быть совместим с idempotency key и Tran
 - [`brigade-erd.eraserdiagram`](../diagrams/brigade-erd.eraserdiagram)
 - [`brigade-sequence-2.eraserdiagram`](../diagrams/brigade-sequence-2.eraserdiagram)
 - [`brigade-sequence.eraserdiagram`](../diagrams/brigade-sequence.eraserdiagram)
+
+## Дополнительная схема бизнес-логики
+
+- [`brigade-business-logic.eraserdiagram`](../diagrams/brigade-business-logic.eraserdiagram) — основная схема бизнес-процесса.

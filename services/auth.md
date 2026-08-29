@@ -415,6 +415,146 @@ Auth пишет domain mutation и `outbox_events` в одной PostgreSQL tran
 
 ---
 
+## Полная бизнес-логика и инварианты
+
+Этот раздел описывает фактическое поведение `Auth Service` по текущему `Auth_Service/src/core/service/auth_service.go` и транзакционным операциям repository.
+
+### Ключевые инварианты
+
+- Пароль никогда не хранится в открытом виде: сохраняется bcrypt-хеш.
+- В БД не хранится исходный refresh token и исходный одноразовый token: сохраняется только SHA-256-хеш.
+- Access JWT короткоживущий: текущий TTL — 15 минут.
+- Refresh token живёт до 30 дней, но всегда связан с конкретной `session_id`.
+- Отозванная или истёкшая session не может использоваться для refresh.
+- Refresh token, который уже заменён новым (`replaced_by_token_id != NULL`), повторно использовать нельзя.
+- Email verification и password reset используют разные типы одноразовых токенов.
+- Перед выпуском нового verification/reset token старые неиспользованные токены того же типа отзываются.
+- Сброс пароля инвалидирует существующие sessions.
+- `RequestPasswordReset` не раскрывает, существует ли email: неизвестный email получает формально успешный ответ.
+
+### Регистрация — `Register`
+
+1. Валидируется `RegisterInput`.
+2. Операция запускается через idempotency для внешнего side effect.
+3. Auth проверяет отсутствие пользователя с таким email.
+4. Пароль хешируется bcrypt.
+5. Создаётся user с `is_active=true`, `email_verified=false`.
+6. Auth синхронно вызывает Profile Service и создаёт обязательный `UserProfile`.
+7. Если Profile создан — регистрация завершена.
+8. Если Profile Service вернул ошибку — Auth запускает компенсацию `DeleteUserRegistration`.
+9. Если не удалось и создать Profile, и выполнить компенсацию, обе ошибки объединяются и возвращаются вызывающей стороне.
+
+Таким образом регистрация не является распределённой ACID-транзакцией, но не должна намеренно оставлять Auth user без обязательного Profile.
+
+```sequence-diagram
+typeface clean
+autoNumber on
+Client [icon: user] > Gateway [icon: gateway]: POST /auth/register
+Gateway > Auth [icon: shield]: Register
+Auth > PostgreSQL [icon: postgresql]: проверить email
+Auth > Auth: bcrypt(password)
+Auth > PostgreSQL: создать user
+Auth > Profile [icon: user]: CreateUserProfile
+alt [label: profile created] {
+  Profile > Auth: OK
+  Auth > Gateway: user_id
+}
+else [label: profile failed] {
+  Profile > Auth: error
+  Auth > PostgreSQL: DeleteUserRegistration
+  Auth > Gateway: error
+}
+```
+
+### Вход — `Login`
+
+1. Валидируются email/password и metadata клиента.
+2. Пользователь загружается по email.
+3. Проверяется `is_active`.
+4. Пароль сравнивается с bcrypt-хешем.
+5. Создаётся session с `client_id`, IP, User-Agent и expiry.
+6. Загружаются актуальные роли пользователя.
+7. Формируется access JWT с claims `sub`, `sid`, `roles`, `iss=auth-jwt`, `aud=api-gateway`.
+8. Генерируется 32-байтовый случайный refresh token.
+9. В БД сохраняется только его SHA-256-хеш.
+10. Если после создания session ломается загрузка ролей, JWT generation или запись refresh token, выполняется `cleanupFailedLogin`: session отзывается.
+
+Инвариант: система не оставляет активную login session после частично завершённого входа, если клиент не получил корректную пару токенов.
+
+### Ротация refresh token — `Refresh`
+
+1. Входной refresh token хешируется.
+2. Хеш ищется в `refresh_tokens`.
+3. Token должен существовать и быть непросроченным.
+4. `replaced_by_token_id` должен быть пустым.
+5. Загружается связанная session.
+6. Session должна быть активной, непросроченной, принадлежать тому же user и иметь тот же `client_id`.
+7. Роли читаются заново — новый access JWT отражает текущую RBAC-модель.
+8. Создаётся новый refresh token.
+9. Его expiry дополнительно ограничивается expiry session.
+10. Repository атомарно помечает старый token использованным/заменённым и создаёт новый.
+
+Старый refresh token после успешной ротации становится непригодным для повторного использования.
+
+### Logout / LogoutAll
+
+`Logout` проверяет, что указанная session действительно принадлежит actor user, и отзывает только её.
+
+`LogoutAll` подтверждает существование пользователя и отзывает все его sessions, возвращая количество инвалидированных sessions.
+
+### Смена пароля — `ChangePassword`
+
+- пользователь должен существовать;
+- старый пароль обязан совпадать с текущим hash;
+- новый пароль хешируется bcrypt;
+- repository меняет пароль транзакционно;
+- при `RevokeOtherSessions=true` остальные sessions инвалидируются, текущая session передаётся отдельно;
+- операция проходит через idempotency.
+
+### Подтверждение email
+
+`SendVerification`:
+- пользователь должен существовать;
+- уже подтверждённый email отклоняется;
+- старые unused verification tokens отзываются;
+- новый token живёт 24 часа;
+- в БД сохраняется hash;
+- исходный token передаётся только в письмо.
+
+`VerifyEmail`:
+- token ищется по hash и типу;
+- token не должен быть использован;
+- token не должен быть просрочен;
+- пользователь должен существовать;
+- `VerifyEmail` repository выполняет изменение `email_verified` и использование token в одной транзакционной операции.
+
+### Сброс пароля
+
+`RequestPasswordReset` не сообщает, найден ли user. Для существующего user старые reset tokens отзываются, создаётся новый token с TTL 30 минут и отправляется письмо.
+
+`ResetPassword`:
+- проверяет token по hash;
+- запрещает used/expired token;
+- хеширует новый password;
+- repository транзакционно меняет password, помечает one-time token использованным и инвалидирует sessions.
+
+### Идемпотентность и внешние побочные эффекты
+
+Операции с SMTP/Profile особенно чувствительны к сетевым timeout: вызывающая сторона может не знать, выполнился side effect или нет. Поэтому `Register`, `SendVerification`, `RequestPasswordReset` используют специальный idempotency path для внешних эффектов. Повтор с тем же ключом должен вернуть сохранённый результат, а не отправить второе письмо или создать второй Profile.
+
+### Транзакционные границы и компенсации
+
+Локальные изменения Auth БД могут быть атомарными. Profile и SMTP находятся вне этой transaction. Поэтому используются:
+- компенсация для регистрации;
+- idempotency для повторных внешних вызовов;
+- cleanup созданной session при неполном Login.
+
+### Основные доменные ошибки
+
+`ErrUserAlreadyExists`, `ErrUserNotFound`, `ErrUserInactive`, `ErrInvalidPassword`, `ErrInvalidRefreshToken`, `ErrRefreshTokenExpired`, `ErrRefreshTokenReplaced`, `ErrSessionNotFound`, `ErrSessionExpired`, `ErrInvalidSession`, `ErrEmailAlreadyVerified`, `ErrInvalidToken`, `ErrTokenAlreadyUsed`, `ErrTokenExpired`, `ErrInvalidOldPassword`.
+
+Gateway должен сохранять различие между validation/auth/domain conflict и технической ошибкой, а не превращать всё в общий `500`.
+
 ## Исходники диаграмм
 
 Эти же диаграммы сохранены отдельно в `.eraserdiagram`, чтобы их можно было редактировать как diagram-as-code:
@@ -422,3 +562,7 @@ Auth пишет domain mutation и `outbox_events` в одной PostgreSQL tran
 - [`auth-erd.eraserdiagram`](../diagrams/auth-erd.eraserdiagram)
 - [`auth-sequence-2.eraserdiagram`](../diagrams/auth-sequence-2.eraserdiagram)
 - [`auth-sequence.eraserdiagram`](../diagrams/auth-sequence.eraserdiagram)
+
+## Дополнительная схема бизнес-логики
+
+- [`auth-business-logic.eraserdiagram`](../diagrams/auth-business-logic.eraserdiagram) — основная схема бизнес-процесса.

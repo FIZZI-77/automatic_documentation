@@ -1,0 +1,9 @@
+sequence-diagram
+typeface clean
+autoNumber on
+Dispatcher [icon: user] > Brigade [icon: users]: AddBrigadeMember
+Brigade > Profile [icon: user]: CheckProfileCanJoinBrigade
+Profile > Brigade: allowed + work profile
+Brigade > Profile: ListEffectiveSkills
+Brigade > PostgreSQL [icon: postgresql]: membership + skill projection + history
+Dispatch [icon: git-branch] > Brigade: CheckBrigadeCanHandleTicket

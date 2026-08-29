@@ -247,6 +247,79 @@ File Service does not use Kafka or outbox
 - `QUARANTINED` можно использовать для anti-malware pipeline.
 - S3 учётные данные доступны только service/platform, не browser.
 
+## Полная бизнес-логика и инварианты
+
+File Service разделяет metadata и binary object. Backend выдаёт presigned URL, а bytes идут напрямую между клиентом и MinIO/S3.
+
+### `Create`
+
+Input обязан содержать owner, имя, положительный size, `size <= 25 MiB` и разрешённый content type.
+
+1. Генерируется временный object key.
+2. Metadata создаётся в PostgreSQL.
+3. MinIO выдаёт presigned PUT.
+4. Клиент загружает bytes напрямую.
+
+DB row на этой стадии ещё не доказывает, что object действительно загружен.
+
+### `Confirm`
+
+1. Загружается File metadata.
+2. Actor должен быть owner или privileged.
+3. File Service делает HEAD/stat объекта.
+4. Сравниваются фактические size/content-type с заявленными.
+5. При mismatch File quarantine-ится.
+6. При совпадении File подтверждается.
+
+```sequence-diagram
+typeface clean
+autoNumber on
+Client [icon: user] > File [icon: file]: Create(metadata)
+File > PostgreSQL [icon: postgresql]: pending metadata
+File > MinIO [icon: hard-drive]: presigned PUT
+File > Client: upload URL
+Client > MinIO: PUT bytes
+Client > File: Confirm
+File > MinIO: HEAD object
+alt [label: matches] {
+  File > PostgreSQL: CONFIRMED
+}
+else [label: mismatch] {
+  File > PostgreSQL: QUARANTINE
+}
+```
+
+### `Link`
+
+- требует `resource_type/resource_id`;
+- проверяет ownership;
+- формирует нормализованный target key;
+- если key отличается, сначала делает object move;
+- затем сохраняет link в PostgreSQL.
+
+`Move -> DB Link` не является одной ACID transaction. Если move успешен, а DB update упал, возможна временная рассинхронизация; это требует идемпотентного retry/reconciliation.
+
+### `Download`
+
+Owner/privileged actor получает короткоживущий presigned GET. Bytes не проксируются через gRPC.
+
+### `Delete`
+
+Текущий порядок: delete object в MinIO → delete metadata. DB failure после успешного S3 delete может оставить metadata на уже отсутствующий object. Для production полезен tombstone/outbox cleanup pattern.
+
+### `List`
+
+Privileged actor получает все найденные records. Для обычного actor сервис проверяет ownership результатов и отклоняет выдачу, если список содержит чужой File.
+
+### Ключевые инварианты
+
+- bytes не хранятся в PostgreSQL;
+- фактический upload проверяется после передачи object;
+- owner/privileged контролирует confirm/link/download/delete;
+- `resource_id` — logical reference, не cross-service FK;
+- presigned URL ограничивает прямой доступ по времени;
+- S3 и PostgreSQL не образуют общую транзакцию, поэтому side effects должны быть идемпотентными.
+
 ## 13. Сценарии отказов
 
 **Metadata создана, PUT не состоялся**  
@@ -278,3 +351,7 @@ Metadata read может работать, но presign/upload/download path una
 - [`file-erd.eraserdiagram`](../diagrams/file-erd.eraserdiagram)
 - [`file-sequence-2.eraserdiagram`](../diagrams/file-sequence-2.eraserdiagram)
 - [`file-sequence.eraserdiagram`](../diagrams/file-sequence.eraserdiagram)
+
+## Дополнительная схема бизнес-логики
+
+- [`file-business-logic.eraserdiagram`](../diagrams/file-business-logic.eraserdiagram) — основная схема бизнес-процесса.

@@ -1,0 +1,8 @@
+sequence-diagram
+typeface clean
+autoNumber on
+Dispatch [icon: server] > Routing [icon: route]: RankCandidates(destination,candidates)
+Routing > Valhalla [icon: map]: POST /sources_to_targets
+Valhalla > Routing: matrix(distance, ETA, reachable)
+Routing > Routing: sort/rank candidates
+Routing > Dispatch: ranked list

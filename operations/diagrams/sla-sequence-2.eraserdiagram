@@ -1,0 +1,12 @@
+sequence-diagram
+typeface clean
+autoNumber on
+Scanner [icon: clock] > PostgreSQL [icon: postgresql]: lock due ACTIVE SLAs SKIP LOCKED
+loop [label: each due SLA] {
+  Scanner > Scanner: compute warning/breach transition
+  Scanner > PostgreSQL: update flags/version
+  Scanner > PostgreSQL: append sla_history
+  Scanner > PostgreSQL: создать событие в outbox
+}
+PostgreSQL > Scanner: commit
+Scanner --> Kafka [icon: kafka]: warning/breach events via relay

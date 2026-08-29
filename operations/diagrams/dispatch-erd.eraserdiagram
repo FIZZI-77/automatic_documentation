@@ -1,0 +1,17 @@
+entity-relationship-diagram
+notation crows-feet
+typeface clean
+dispatch_operations [icon: git-branch, color: blue] {
+  id uuid pk
+  ticket_id uuid
+  brigade_id uuid
+  route_id uuid
+  mode varchar
+  status varchar
+  version int
+  requested_by uuid
+  failure_reason text
+  expires_at timestamptz
+  created_at timestamptz
+  updated_at timestamptz
+}

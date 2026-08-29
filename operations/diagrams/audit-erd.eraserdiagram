@@ -1,0 +1,17 @@
+entity-relationship-diagram
+notation crows-feet
+typeface clean
+audit_entries [icon: shield-check, color: blue] {
+  id uuid pk
+  event_id text
+  topic text
+  action text
+  actor_id uuid
+  entity_type text
+  entity_id text
+  request_id text
+  trace_id text
+  data jsonb
+  occurred_at timestamptz
+  recorded_at timestamptz
+}

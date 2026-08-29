@@ -273,6 +273,98 @@ Output публикуется Transactional Outbox.
 
 Ticket и Brigade используют routing events для собственных проекции/results.
 
+## Полная бизнес-логика и инварианты
+
+Routing Service изолирует дорожный расчёт и жизненный цикл persisted Route. Valhalla является вычислительным движком, но бизнес-состояние маршрута принадлежит Routing.
+
+### `BuildRoute` и `BuildMatrix`
+
+Обе операции валидируют input и вызывают routing engine. Они вычислительные и сами по себе не обязаны создавать persisted Route.
+
+### `RankCandidates`
+
+1. Список candidates не может быть пустым.
+2. Destination валидируется.
+3. У каждого candidate обязателен Brigade ID и валидная location.
+4. Строится matrix candidate positions → destination.
+5. Для каждой Brigade берутся ETA/distance/reachability.
+6. Reachable всегда сортируются перед unreachable.
+7. Среди reachable: ETA ASC, затем distance ASC.
+8. После сортировки назначается rank.
+9. `limit` обрезает результат.
+
+```text
+reachable DESC
+ETA ASC
+distance ASC
+```
+
+Это означает, что геометрически ближайшая Brigade не обязана быть первой: дорожное время важнее прямого расстояния.
+
+### `CreateRoute`
+
+1. Валидируется input.
+2. При поддержке repository ищется открытый Route по Ticket.
+3. Если open Route уже есть:
+   - та же Brigade → возвращается существующий Route;
+   - другая Brigade → `ErrConflict`.
+4. Valhalla строит route.
+5. Создаётся persisted Route со статусом `PLANNED`.
+6. Repository сохраняет calculation + outbox.
+
+Это делает повтор Confirm устойчивее и не даёт бесконтрольно создать несколько открытых Route одного Ticket.
+
+### `RecalculateRoute`
+
+- валидирует current position;
+- загружает существующий Route;
+- сохраняет destination;
+- повторно вызывает engine;
+- `UpdateCalculation` обновляет ETA/distance/geometry и revision.
+
+Revision отличает новый расчёт того же route ID для downstream projections/UI.
+
+### Статусы
+
+Текущий `canTransition` разрешает только:
+
+```text
+PLANNED -> ACTIVE
+PLANNED -> CANCELLED
+ACTIVE  -> COMPLETED
+ACTIVE  -> CANCELLED
+```
+
+`COMPLETED/CANCELLED` terminal.
+
+```flow-chart
+typeface clean
+Planned [label: PLANNED, color: blue]
+Active [label: ACTIVE, color: orange]
+Completed [label: COMPLETED, color: green]
+Cancelled [label: CANCELLED, color: gray]
+Planned > Active
+Planned > Cancelled
+Active > Completed
+Active > Cancelled
+```
+
+### Ticket integration
+
+Routing consumes `tickets.events.v1`. Current code не создаёт direct gRPC clients к Location/Brigade. Dispatch передаёт выбранную Brigade и coordinates явно.
+
+### Ошибка Valhalla
+
+Dependency failure не должен создавать пустой persisted Route. На Dispatch Confirm такая ошибка приводит к compensation и освобождению Brigade.
+
+### Ключевые инварианты
+
+- один Ticket не имеет конфликтующих open routes;
+- open route той же Brigade может быть переиспользован;
+- unreachable candidates сортируются после reachable;
+- status transition проверяется до UPDATE;
+- recalculation меняет revision существующего Route, а не создаёт новый logical Route.
+
 ## 11. Сценарии отказов
 
 - Valhalla timeout/unavailable → gRPC dependency error; не создавать fake route.
@@ -300,3 +392,7 @@ Ticket и Brigade используют routing events для собственн�
 - [`routing-erd.eraserdiagram`](../diagrams/routing-erd.eraserdiagram)
 - [`routing-sequence-2.eraserdiagram`](../diagrams/routing-sequence-2.eraserdiagram)
 - [`routing-sequence.eraserdiagram`](../diagrams/routing-sequence.eraserdiagram)
+
+## Дополнительная схема бизнес-логики
+
+- [`routing-business-logic.eraserdiagram`](../diagrams/routing-business-logic.eraserdiagram) — основная схема бизнес-процесса.

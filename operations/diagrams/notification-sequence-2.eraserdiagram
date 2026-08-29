@@ -1,0 +1,22 @@
+sequence-diagram
+typeface clean
+autoNumber on
+Worker [icon: send] > PostgreSQL [icon: postgresql]: claim due PENDING/RETRY deliveries
+alt [label: PUSH] {
+  Worker > FCM [icon: firebase]: HTTP v1 push
+}
+else [label: EMAIL] {
+  Worker > SMTP [icon: mail]: send
+}
+else [label: SMS adapter] {
+  Worker > SMSProvider [icon: message-square]: send
+}
+alt [label: success] {
+  Worker > PostgreSQL: status=SENT + provider_id
+}
+else [label: transient failure] {
+  Worker > PostgreSQL: attempts++, exponential next_attempt_at
+}
+else [label: attempts >= 8] {
+  Worker > PostgreSQL: status=DEAD
+}

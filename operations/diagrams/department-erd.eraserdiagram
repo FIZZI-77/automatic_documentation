@@ -1,0 +1,27 @@
+entity-relationship-diagram
+notation crows-feet
+typeface clean
+departments [icon: building, color: blue] {
+  id uuid pk
+  name varchar unique
+  description text
+  status varchar
+  created_at timestamp
+  updated_at timestamp
+}
+outbox_events [icon: send, color: green] {
+  id uuid pk
+  aggregate_id uuid
+  event_type varchar
+  payload jsonb
+  status varchar
+  attempts int
+}
+idempotency_keys [icon: key-round, color: orange] {
+  id uuid pk
+  actor_key varchar
+  operation varchar
+  idempotency_key varchar
+  request_hash varchar
+  status varchar
+}

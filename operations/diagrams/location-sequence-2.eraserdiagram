@@ -1,0 +1,12 @@
+sequence-diagram
+typeface clean
+autoNumber on
+Scanner [icon: clock] > Redis [icon: redis]: find stale/offline candidates
+Scanner > Redis: Lua transition ONLINE→STALE / STALE→OFFLINE
+opt [label: transition to OFFLINE] {
+  Scanner > Redis: XADD BrigadeSignalLost into locations:events
+  Relay [icon: send] > Redis: XREADGROUP
+  Relay > Kafka [icon: kafka]: publish locations.events.v1
+  Kafka > Relay: ack
+  Relay > Redis: XACK + XDEL
+}

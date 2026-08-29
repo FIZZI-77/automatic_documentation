@@ -225,9 +225,68 @@ departments.events.v1
 
 ---
 
+## Полная бизнес-логика и инварианты
+
+Department Service — источник истины для организационной структуры, которую используют Profile, Brigade, Ticket и другие домены.
+
+### Команды
+
+`CreateDepartment`:
+- валидирует input;
+- требует привилегированную роль;
+- выполняется через idempotency;
+- repository создаёт Department и integration event.
+
+`UpdateDepartment`:
+- требует привилегированную роль;
+- input должен содержать реальное изменение;
+- также проходит через idempotency.
+
+`DeleteDepartment`:
+- требует привилегированную роль;
+- использует доменную repository-операцию, а не прямое каскадное удаление чужих данных.
+
+`GetDepartmentByID`/`ListDepartments` — read operations и используются в том числе другими сервисами для authoritative validation.
+
+```sequence-diagram
+typeface clean
+autoNumber on
+Admin [icon: user-check] > Department [icon: building]: create/update/delete
+Department > PostgreSQL [icon: postgresql]: transaction + outbox
+Department --> Kafka [icon: kafka]: departments.events.v1
+Profile [icon: user] > Department: EnsureDepartmentActive
+Brigade [icon: users] > Department: GetDepartmentByID
+```
+
+### Межсервисная целостность
+
+Profile/Brigade хранят `department_id` как UUID без cross-service FK. Перед критическими изменениями они синхронно проверяют Department Service.
+
+Это даёт:
+- независимые миграции БД;
+- независимое восстановление;
+- отсутствие распределённых FK;
+- явную доменную проверку доступности/статуса Department.
+
+### Идемпотентность
+
+Create/update/delete используют idempotency records: повтор сетевого запроса с тем же idempotency key не должен создавать вторую бизнес-операцию.
+
+### Ключевые инварианты
+
+- Department управляется только своим сервисом;
+- другие сервисы не изменяют таблицу Department напрямую;
+- статус Department является частью бизнес-валидации создания Brigade/WorkProfile;
+- локальная DB transaction Department не распространяется на БД других сервисов;
+- событие публикуется через outbox после локального commit.
+
 ## Исходники диаграмм
 
 Эти же диаграммы сохранены отдельно в `.eraserdiagram`, чтобы их можно было редактировать как diagram-as-code:
 
 - [`department-erd.eraserdiagram`](../diagrams/department-erd.eraserdiagram)
 - [`department-sequence.eraserdiagram`](../diagrams/department-sequence.eraserdiagram)
+
+## Дополнительная схема бизнес-логики
+
+- [`department-business-logic.eraserdiagram`](../diagrams/department-business-logic.eraserdiagram) — основная схема бизнес-процесса.

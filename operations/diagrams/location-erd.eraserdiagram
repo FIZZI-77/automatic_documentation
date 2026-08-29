@@ -1,0 +1,28 @@
+entity-relationship-diagram
+notation crows-feet
+typeface clean
+position_history [icon: map-pin, color: blue] {
+  recorded_at timestamptz pk
+  id uuid pk
+  event_id uuid
+  device_id varchar
+  vehicle_id uuid
+  brigade_id uuid
+  sequence bigint
+  latitude float
+  longitude float
+  position geography
+  speed_kmh float
+  heading float
+  accuracy_meters float
+  simulated bool
+  received_at timestamptz
+}
+geo_zones [icon: map, color: green] {
+  id uuid pk
+  department_id uuid
+  name varchar
+  zone geography
+  active bool
+  created_at timestamptz
+}

@@ -1,0 +1,14 @@
+sequence-diagram
+typeface clean
+autoNumber on
+Kafka [icon: kafka] --> Notification [icon: bell]: domain event
+Notification > PostgreSQL [icon: postgresql]: check event_inbox
+Notification > Notification: resolve recipients + template + preferences
+Notification > PostgreSQL: BEGIN
+Notification > PostgreSQL: INSERT durable notifications
+Notification > PostgreSQL: INSERT deliveries per enabled channel
+Notification > PostgreSQL: INSERT inbox event
+Notification > PostgreSQL: COMMIT
+Notification > Redis [icon: redis]: Pub/Sub live notification
+Notification > Gateway [icon: gateway]: subscriber receives live payload
+Gateway > Browser [icon: monitor]: WebSocket push

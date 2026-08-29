@@ -1,0 +1,12 @@
+sequence-diagram
+typeface clean
+autoNumber on
+Operator [icon: user] > Gateway [icon: gateway]: Зарегистрировать инцидент / ремонт / осмотр
+Gateway > Asset [icon: building-2]: доменная команда
+Asset > PostgreSQL [icon: postgresql]: сохранить эксплуатационный факт
+Asset > PostgreSQL: получить данные риска за 90 дней, возраст и состояние
+Asset > Asset: рассчитать объяснимый балл риска
+Asset > PostgreSQL: сохранить прогноз отказа и текущий риск объекта
+Asset > PostgreSQL: создать событие в outbox
+Asset > Gateway: доменная запись и прогноз
+Asset --> Kafka [icon: kafka]: assets.events.v1
