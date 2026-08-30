@@ -1,9 +1,26 @@
-# Asset Service — Подробное устройство
+# Asset Service — подробная документация
 
-> **Источник истины:** `test` @ `b944502fd1fd72ad91ab7a8f06851d90e7a5c19e`. Страница сверена с текущими моделями, сервисной логикой, репозиториями данных, миграциями и фактической конфигурацией зависимостей при запуске.
+> **Источник истины:** `automatic_system`, ветка `test`, commit `b944502fd1fd72ad91ab7a8f06851d90e7a5c19e`. Страница построена по текущим models, service/repository, handlers, workers/consumers и migrations.
 
+## 1. Назначение сервиса
 
-## Структура исходного кода
+Asset Service — сервис учёта физических объектов городской инфраструктуры, их эксплуатационной истории и расчёта объяснимого риска отказа.
+
+Он объединяет четыре связанные части предметной области:
+1. **Реестр объектов** — что за объект и где он находится.
+2. **Эксплуатационная история** — инциденты / ремонты / осмотры.
+3. **Обслуживание** — планы профилактического обслуживания.
+4. **Риск** — объяснимый прогноз на 90 дней.
+
+Ticket может ссылаться на Asset через `asset_id`, но жизненный цикл Ticket и Asset остаются независимыми доменными контекстами.
+
+## 2. Границы ответственности
+
+**Владеет:** Asset registry, status история, incidents, repairs, inspections, maintenance plans, predictions.
+
+**Не владеет:** Ticket/Brigade/Department как самостоятельными доменами.
+
+## 3. Внутреннее устройство
 
 Основные файлы, определяющие реализацию этого доменного контекста:
 
@@ -19,19 +36,19 @@ Asset_Service/
 
 Если старый README расходится с реализацией, приоритет имеют `models`, `src/core/service`, фактическое подключение зависимостей при запуске в `src/cmd/server` и `scheme`.
 
-## 1. Назначение и зона ответственности
+```text
+Handler / transport adapter
+        ↓
+Service / business rules
+        ↓
+Repository / ports
+        ↓
+DB / external systems
+```
 
-Asset Service — сервис учёта физических объектов городской инфраструктуры, их эксплуатационной истории и расчёта объяснимого риска отказа.
+Handler отвечает за транспортные данные и actor metadata, Service — за бизнес-правила и orchestration, Repository — за атомарные операции хранилища.
 
-Он объединяет четыре связанные части предметной области:
-1. **Реестр объектов** — что за объект и где он находится.
-2. **Эксплуатационная история** — инциденты / ремонты / осмотры.
-3. **Обслуживание** — планы профилактического обслуживания.
-4. **Риск** — объяснимый прогноз на 90 дней.
-
-Ticket может ссылаться на Asset через `asset_id`, но жизненный цикл Ticket и Asset остаются независимыми доменными контекстами.
-
-## 2. Статусы Asset
+## 4. Доменные сущности
 
 Модель в Go:
 
@@ -53,86 +70,9 @@ HIGH
 CRITICAL
 ```
 
-## 3. Модель данных
+## 5. База данных
 
-```entity-relationship-diagram
-notation crows-feet
-typeface clean
-assets [icon: building-2, color: blue] {
-  id uuid pk
-  external_id text unique
-  department_id uuid
-  type text
-  name text
-  address text
-  district text
-  municipality text
-  geometry geometry
-  status text
-  installation_year int
-  service_life_years int
-  criticality float
-  risk_score float
-  risk_level text
-}
-asset_status_history [icon: history, color: gray] {
-  id uuid pk
-  asset_id uuid fk
-  old_status text
-  new_status text
-  reason text
-  changed_by uuid
-}
-asset_incidents [icon: alert-triangle, color: red] {
-  id uuid pk
-  asset_id uuid fk
-  ticket_id uuid
-  failure_type text
-  priority text
-  repeated bool
-  occurred_at timestamptz
-}
-asset_repairs [icon: wrench, color: orange] {
-  id uuid pk
-  asset_id uuid fk
-  incident_id uuid
-  ticket_id uuid
-  brigade_id uuid
-  duration_minutes int
-  completed_at timestamptz
-}
-asset_inspections [icon: clipboard-check, color: green] {
-  id uuid pk
-  asset_id uuid fk
-  inspector_user_id uuid
-  condition_score float
-  defect_found bool
-  inspected_at timestamptz
-}
-maintenance_plans [icon: calendar, color: purple] {
-  id uuid pk
-  asset_id uuid fk
-  kind text
-  interval_days int
-  next_due_at timestamptz
-  active bool
-}
-failure_predictions [icon: activity, color: red] {
-  id uuid pk
-  asset_id uuid fk
-  risk_score float
-  risk_level text
-  failure_probability_90d float
-  factors jsonb
-  recommended_action text
-}
-assets.id < asset_status_history.asset_id
-assets.id < asset_incidents.asset_id
-assets.id < asset_repairs.asset_id
-assets.id < asset_inspections.asset_id
-assets.id < maintenance_plans.asset_id
-assets.id < failure_predictions.asset_id
-```
+[Диаграмма вынесена в отдельный `.eraserdiagram`; см. разделы 18–19.]
 
 
 ### `assets`
@@ -288,189 +228,45 @@ Outbox доменных событий Asset.
 | `last_error` | `TEXT` | NULL | Последняя техническая ошибка; нужна для диагностики и политики повторных попыток. |
 | `created_at` | `TIMESTAMPTZ` | default now() | Время создания записи; используется для аудита, сортировки и политик хранения и типовых запросов. |
 
+### Почему модель сделана именно так
 
-## 4. Методы сервиса
+Registry snapshot отделён от история/facts, а prediction хранится отдельно как объяснимое производное состояние.
 
-| Метод | Назначение |
-| --- | --- |
-| `Create` | Создаёт asset с geometry/владение данными/Критичность объекта. |
-| `Get` / `List` | Read и filtered Реестр объектов. |
-| `Update` | Patch name/address/geometry/contractor/Критичность объекта. |
-| `ChangeStatus` | жизненный цикл transition + history. |
-| `Nearby` | PostGIS nearby query. |
-| `Incident` | Пишет incident и пересчитывает Риск. |
-| `Repair` | Пишет repair и пересчитывает Риск. |
-| `Inspection` | Пишет inspection и пересчитывает Риск. |
-| `CreatePlan` | Создаёт preventive Обслуживание plan. |
-| `Due` | Список due plans. |
-| `Prediction` | Current prediction; при отсутствии рассчитывает. |
-| `Recalculate` | Bulk Риск recalculation по department/all assets. |
+Логические UUID другого сервиса не превращаются в cross-service FK: такая целостность проверяется доменным вызовом, событием или reconciliation.
 
+## 6. Машины состояний
 
-## 5. Географическая модель
+Asset: `PLANNED`, `ACTIVE`, `DAMAGED`, `UNDER_REPAIR`, `NEEDS_REPLACEMENT`, `DECOMMISSIONED`. Risk: `LOW/MEDIUM/HIGH/CRITICAL` как отдельное derived state.
 
-`assets.geometry` использует generic PostGIS `geometry(Geometry,4326)`, а не только Point.
+### Связанные flow-схемы
 
-Это позволяет хранить:
-- точечные объекты: люк, опора, шкаф;
-- линии: трубопровод/кабель;
-- polygons: площадка/сооружение.
+- [`asset-business-logic.eraserdiagram`](../diagrams/asset-business-logic.eraserdiagram)
 
-GiST index поддерживает nearby/spatial filtering.
+## 7. Полная бизнес-логика
 
-## 6. Процесс пересчёта риска
+### 7.1. Все операции текущего Service layer
 
-```sequence-diagram
-typeface clean
-autoNumber on
-Operator [icon: user] > Gateway [icon: gateway]: Зарегистрировать инцидент / ремонт / осмотр
-Gateway > Asset [icon: building-2]: доменная команда
-Asset > PostgreSQL [icon: postgresql]: сохранить эксплуатационный факт
-Asset > PostgreSQL: получить данные риска за 90 дней, возраст и состояние
-Asset > Asset: рассчитать объяснимый балл риска
-Asset > PostgreSQL: сохранить прогноз отказа и текущий риск объекта
-Asset > PostgreSQL: создать событие в outbox
-Asset > Gateway: доменная запись и прогноз
-Asset --> Kafka [icon: kafka]: assets.events.v1
-```
-
-
-Риск пересчитывается после:
-- incident;
-- repair;
-- inspection;
-- explicit bulk recalculate.
-
-То есть prediction является materialized derived state, а не static field, введённым operator-ом.
-
-## 7. Формула расчёта риска в текущем коде
-
-Current `calculate` logic формирует score из нескольких explainable components.
-
-### Критичность объекта
-
-```text
-criticality * 20
-```
-
-При `criticality=1` объект получает 20 баллов риска только за важность.
-
-### Возраст относительно нормативного срока службы
-
-Если заданы installation year + service life:
-
-```text
-age_ratio = age / service_life_years
-contribution = min(25, age_ratio * 25)
-```
-
-При ratio >= 0.8 добавляется factor:
-
-```text
-"service life is nearly exhausted"
-```
-
-### Инциденты за последние 90 дней
-
-```text
-min(25, incidents90 * 7 + repeat90 * 5)
-```
-
-Повторные отказы дополнительно объясняются factor-ом.
-
-### Просроченный осмотр
-
-```text
-min(15, days_inspection_overdue / 10)
-```
-
-### Последняя оценка технического состояния
-
-Если есть condition score:
-
-```text
-(1 - condition) * 15
-```
-
-При condition < 0.5 добавляется factor неудовлетворительное техническое состояние.
-
-### Итоговый расчёт
-
-```text
-score = min(100, round(score, 1 decimal))
-```
-
-Риск level:
-- `<35` LOW;
-- `35..59.9` MEDIUM;
-- `60..74.9` HIGH;
-- `>=75` CRITICAL.
-
-Probability:
-
-```text
-P(90d) = 1 - exp(-score/55)
-```
-
-результат переводится в percent и округляется.
-
-Это **объяснимая эвристическая модель**, а не машинное обучение. Диспетчер или инженер может увидеть, какие факторы привели объект к высокому уровню риска.
-
-## 8. Рекомендуемые действия
-
-Code возвращает action:
-- LOW: обычное плановое обслуживание;
-- MEDIUM: сократить интервал между осмотрами;
-- HIGH: приоритетный осмотр и профилактический ремонт;
-- CRITICAL: немедленный осмотр и планирование замены объекта.
-
-Это делает прогноз пригодным для принятия практического решения, а не просто числом.
-
-## 9. Событийное взаимодействие
-
-Asset публикует:
-
-```text
-assets.events.v1
-```
-
-через outbox после эксплуатационных events.
-
-Analytics consumes asset domain events и строит сводные показатели и разбивки.
-
-## 10. Владение данными
-
-Logical references:
-- `department_id` → Department;
-- `ticket_id` → Ticket;
-- `brigade_id` → Brigade;
-- `inspector_user_id/changed_by` → Auth/Profile identity.
-
-Они не являются cross-service DB foreign keys.
-
-## 11. Логика планов обслуживания
-
-`UNIQUE(asset_id,kind)` предотвращает дублирующийся повторяющийся план одного типа.
-
-`next_due_at` позволяет эффективный запрос планировщика по индексу (в текущей migration отдельный index не виден; при большой таблице он станет полезен).
-
-## 12. Возможности усиления ограничений схемы БД
-
-Часть invariants в current Asset migration проверяется только Go code:
-- `criticality 0..1`;
-- `condition_score 0..1`;
-- allowed `status/risk_level`;
-- positive intervals/durations.
-
-Для дополнительной защиты production-схемы БД можно добавить CHECK constraints, чтобы прямой SQL-запрос или ошибка в приложении не записал невозможное состояние.
-
-## Полная бизнес-логика и инварианты
+| Операция | Назначение | Проверки | Изменения / эффекты |
+|---|---|---|---|
+| `Create` | Создание сущности/факта | validation, auth, uniqueness/текущее состояние | локальная запись; история/outbox/derived effects где предусмотрено |
+| `Get` | Чтение/выборка | ID/filter + access область доступа | только чтение |
+| `List` | Чтение/выборка | ID/filter + access область доступа | только чтение |
+| `Update` | Изменение состояния | текущая сущность + auth + доменные проверки | UPDATE/история/outbox/derived effects |
+| `ChangeStatus` | Доменный transition | текущее состояние + auth | status/история/outbox/побочные эффекты |
+| `Nearby` | Чтение/выборка | ID/filter + access область доступа | только чтение |
+| `Incident` | Создание сущности/факта | validation, auth, uniqueness/текущее состояние | локальная запись; история/outbox/derived effects где предусмотрено |
+| `Repair` | Создание сущности/факта | validation, auth, uniqueness/текущее состояние | локальная запись; история/outbox/derived effects где предусмотрено |
+| `Inspection` | Создание сущности/факта | validation, auth, uniqueness/текущее состояние | локальная запись; история/outbox/derived effects где предусмотрено |
+| `CreatePlan` | Создание сущности/факта | validation, auth, uniqueness/текущее состояние | локальная запись; история/outbox/derived effects где предусмотрено |
+| `Due` | Чтение/выборка | ID/filter + access область доступа | только чтение |
+| `Prediction` | Чтение/выборка | ID/filter + access область доступа | только чтение |
+| `Recalculate` | Изменение состояния | текущая сущность + auth + доменные проверки | UPDATE/история/outbox/derived effects |
 
 Asset Service объединяет реестр инфраструктуры и эксплуатационные факты, из которых строится объяснимый прогноз риска отказа.
 
 ### Авторизация write-операций
 
-Текущий service layer принимает `p bool` для privileged access в `Create`, `Update`, `ChangeStatus`, `Incident`, `Repair`, `Inspection`, `CreatePlan`, `Recalculate`. При `p=false` возвращается `ErrForbidden`.
+Текущий service layer принимает `p bool` для привилегированный access в `Create`, `Update`, `ChangeStatus`, `Incident`, `Repair`, `Inspection`, `CreatePlan`, `Recalculate`. При `p=false` возвращается `ErrForbidden`.
 
 Read methods `Get/List/Nearby/Prediction` не используют этот флаг в service layer; внешний access control должен сохраняться на Gateway.
 
@@ -501,7 +297,7 @@ Read methods `Get/List/Nearby/Prediction` не используют этот ф�
 
 ### План обслуживания
 
-`CreatePlan` требует privileged и `interval_days > 0`. Unique `(asset_id,kind)` предотвращает дубли повторяющегося плана одного типа. `Due` возвращает просроченные/наступившие планы.
+`CreatePlan` требует привилегированный и `interval_days > 0`. Unique `(asset_id,kind)` предотвращает дубли повторяющегося плана одного типа. `Due` возвращает просроченные/наступившие планы.
 
 ### Формула риска
 
@@ -548,16 +344,7 @@ P(90d) = 1 - exp(-score/55)
 - HIGH — приоритетный осмотр и профилактический repair;
 - CRITICAL — немедленный осмотр и planning replacement.
 
-```sequence-diagram
-typeface clean
-autoNumber on
-Operator [icon: user] > Asset [icon: building]: Incident/Repair/Inspection
-Asset > PostgreSQL [icon: postgresql]: сохранить эксплуатационный факт
-Asset > PostgreSQL: RiskFacts
-Asset > Asset: calculate score + factors
-Asset > PostgreSQL: prediction + risk snapshot + outbox
-Asset --> Kafka [icon: kafka]: assets.events.v1
-```
+[Диаграмма вынесена в отдельный `.eraserdiagram`; см. разделы 18–19.]
 
 ### `Prediction`
 
@@ -574,9 +361,43 @@ Privileged bulk operation получает IDs по Department/all и после
 - эксплуатационный факт сохраняется независимо от успеха derived calculation;
 - prediction — производное состояние, а не ручной input;
 - `ticket_id/brigade_id/department_id` — logical references;
-- history/outbox сопровождают значимые domain changes.
+- история/outbox сопровождают значимые domain changes.
 
-## 13. Сценарии отказов
+## 8. Авторизация
+
+Current handler считает привилегированный роли admin/dispatcher/worker для write methods. Read methods service layer отдельно role не проверяет.
+
+Gateway-auth не заменяет доменные проверки: владелецship, Department/Brigade область доступа и текущее состояние проверяются там, где сервис владеет моделью.
+
+## 9. Транзакционные границы
+
+Operational fact сохраняется локально; risk recalculation выполняется после него. Outbox сопровождает domain changes.
+
+ACID заканчивается на локальном хранилище сервиса. gRPC/Kafka/S3/SMTP вызовы не являются частью PostgreSQL transaction.
+
+## 10. Конкурентный доступ
+
+DB constraints/история локальны; bulk Recalculate последовательный; prediction можно безопасно пересчитать из facts.
+
+## 11. Идемпотентность
+
+Outbox + детерминированный risk calculation; явной общей idempotency table для всех Asset commands нет.
+
+## 12. Kafka
+
+**Публикует:** `assets.events.v1` через outbox.
+
+Основной Asset domain не строится из внешнего Kafka consumer.
+
+## 13. Фоновые обработчики
+
+Outbox relay; Recalculate сейчас command, не отдельная queue.
+
+## 14. Внешние зависимости
+
+PostgreSQL/PostGIS; Kafka.
+
+## 15. Работа при отказах
 
 - Расчёт риска завершается ошибкой после incident persistence: операция сейчас возвращает ошибку после факта; нужна ясная политика транзакций и повторных попыток, чтобы incident не «исчезал».
 - Kafka недоступна: outbox выполняет повторные попытки.
@@ -584,23 +405,36 @@ Privileged bulk operation получает IDs по Department/all и после
 - Конфликт внешнего идентификатора: ограничение UNIQUE защищает реестр от дубликатов.
 - Bulk Recalculate может быть долгим для большого Реестр объектов; в будущем лучше фоновая пакетная задача.
 
-## 14. Related
+## 16. Инварианты
 
-- [Ticket](ticket.md)
-- [Analytics](analytics.md)
-- [Department](department.md)
-- [Архитектура Kafka](../architecture/kafka-event-architecture.md)
+- criticality/condition 0..1;
+- risk 0..100;
+- operational fact не откатывается из-за derived calculation error;
+- prediction derived.
 
+## 17. Особые случаи
+
+Prediction лениво рассчитывается при отсутствии. Incident/Repair/Inspection сначала сохраняют факт. Risk score ограничен 100.
+
+## 18. Sequence diagrams
+
+Eraser DSL не встраивается в Markdown fenced-code, потому что Git Sync показывает такой блок как обычный код. Используются отдельные `.eraserdiagram`:
+
+- [`asset-business-logic.eraserdiagram`](../diagrams/asset-business-logic.eraserdiagram)
+- [`asset-sequence.eraserdiagram`](../diagrams/asset-sequence.eraserdiagram)
+
+## 19. ERD
+
+- [`asset-erd.eraserdiagram`](../diagrams/asset-erd.eraserdiagram) — редактируемая ERD.
+
+Полный список таблиц, полей, ограничений и индексов остаётся в разделе 5.
+
+## 20. Известные ограничения реализации
+
+- Risk heuristic, не calibrated ML.
+- Analytics Critical counts events, не текущий critical assets.
+- Bulk Recalculate последовательный.
 
 ---
 
-## Исходники диаграмм
-
-Эти же диаграммы сохранены отдельно в `.eraserdiagram`, чтобы их можно было редактировать как diagram-as-code:
-
-- [`asset-erd.eraserdiagram`](../diagrams/asset-erd.eraserdiagram)
-- [`asset-sequence.eraserdiagram`](../diagrams/asset-sequence.eraserdiagram)
-
-## Дополнительная схема бизнес-логики
-
-- [`asset-business-logic.eraserdiagram`](../diagrams/asset-business-logic.eraserdiagram) — основная схема бизнес-процесса.
+[К индексу сервисов](README.md) · [Индекс бизнес-логики](../reference/business-logic-index.md) · [Владение данными](../reference/data-владелецship.md)

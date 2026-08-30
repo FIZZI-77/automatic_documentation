@@ -46,3 +46,8 @@
 - [Каталог событий](../reference/event-catalog.md)
 - [Владение данными](../reference/data-ownership.md)
 - [Diagram sources](../diagrams/README.md)
+## Единый формат страниц сервисов
+
+Все 15 service pages имеют одинаковые 20 разделов: назначение; boundaries; внутреннее устройство; domain entities; DB; state machines; полная бизнес-логика всех operations; authorization; transactions; concurrency; idempotency; Kafka; workers; dependencies; failures; invariants; special cases; sequence diagrams; ERD; implementation limitations.
+
+Диаграммы хранятся отдельными `.eraserdiagram`, а не fenced-code в Markdown.

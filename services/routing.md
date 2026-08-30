@@ -1,9 +1,26 @@
-# Routing Service — Подробное устройство
+# Routing Service — подробная документация
 
-> **Источник истины:** `test` @ `b944502fd1fd72ad91ab7a8f06851d90e7a5c19e`. Страница сверена с текущими моделями, сервисной логикой, репозиториями данных, миграциями и фактической конфигурацией зависимостей при запуске.
+> **Источник истины:** `automatic_system`, ветка `test`, commit `b944502fd1fd72ad91ab7a8f06851d90e7a5c19e`. Страница построена по текущим models, service/repository, handlers, workers/consumers и migrations.
 
+## 1. Назначение сервиса
 
-## Структура исходного кода
+Routing Service отвечает за **road-network calculations и persisted route жизненный цикл**, но не за выбор brigade. Dispatch решает, кого назначить; Routing отвечает на вопросы «как ехать», «сколько времени», «кто ближе по дорожной сети».
+
+Boundary:
+
+```text
+Dispatch owns assignment decision
+Routing owns route calculation/persistence
+Valhalla owns road graph calculation engine
+```
+
+## 2. Границы ответственности
+
+**Владеет:** persisted Route, geometry, ETA/distance, revision, lifecycle.
+
+**Не владеет:** выбором Brigade, текущий position, Ticket lifecycle.
+
+## 3. Внутреннее устройство
 
 Основные файлы, определяющие реализацию этого доменного контекста:
 
@@ -19,39 +36,19 @@ Routing_Service/
 
 Если старый README расходится с реализацией, приоритет имеют `models`, `src/core/service`, фактическое подключение зависимостей при запуске в `src/cmd/server` и `scheme`.
 
-## 1. Назначение и зона ответственности
-
-Routing Service отвечает за **road-network calculations и persisted route жизненный цикл**, но не за выбор brigade. Dispatch решает, кого назначить; Routing отвечает на вопросы «как ехать», «сколько времени», «кто ближе по дорожной сети».
-
-Boundary:
-
 ```text
-Dispatch owns assignment decision
-Routing owns route calculation/persistence
-Valhalla owns road graph calculation engine
+Handler / transport adapter
+        ↓
+Service / business rules
+        ↓
+Repository / ports
+        ↓
+DB / external systems
 ```
 
-## 2. Внутреннее устройство
+Handler отвечает за транспортные данные и actor metadata, Service — за бизнес-правила и orchestration, Repository — за атомарные операции хранилища.
 
-```text
-gRPC Handler
-   ↓
-Routing Service
-   +--> RoutingEngine interface
-   |      ↓
-   |   Valhalla HTTP adapter
-   |
-   +--> RouteRepository
-          ↓
-      PostgreSQL + outbox
-
-Kafka tickets.events.v1
-   -> inbox / projection logic
-```
-
-Valhalla-specific JSON изолирован в infrastructure adapter, а core service работает с `Point`, `RouteOptions`, `CalculatedRoute`.
-
-## 3. Доменная модель
+## 4. Доменные сущности
 
 Travel modes:
 
@@ -80,42 +77,9 @@ PLANNED -> ACTIVE -> COMPLETED
    +----------+--> CANCELLED
 ```
 
-## 4. Модель данных
+## 5. База данных
 
-```entity-relationship-diagram
-notation crows-feet
-typeface clean
-routes [icon: route, color: blue] {
-  id uuid pk
-  ticket_id uuid
-  brigade_id uuid
-  status text
-  origin jsonb
-  destination jsonb
-  waypoints jsonb
-  options jsonb
-  calculation jsonb
-  revision int
-  created_at timestamptz
-  updated_at timestamptz
-}
-outbox_events [icon: send, color: green] {
-  id uuid pk
-  aggregate_id uuid
-  event_type text
-  payload jsonb
-  status text
-  attempts int
-}
-ticket_inbox_events [icon: inbox, color: purple] {
-  event_id uuid pk
-  event_type varchar
-  topic varchar
-  partition_id int
-  message_offset bigint
-  payload jsonb
-}
-```
+[Диаграмма вынесена в отдельный `.eraserdiagram`; см. разделы 18–19.]
 
 
 ### `routes`
@@ -139,9 +103,9 @@ Persisted route aggregate. Calculation result сохраняется snapshot-о
 
 **Индексы и типовые запросы**
 
-- `(ticket_id,created_at DESC)` — route history по ticket.
-- `(brigade_id,created_at DESC)` — route history brigade.
-- `(status,created_at DESC)` — active/terminal lists.
+- `(ticket_id,created_at DESC)` — route история по ticket.
+- `(brigade_id,created_at DESC)` — route история brigade.
+- `(status,created_at DESC)` — active/конечные lists.
 - Partial UNIQUE `ticket_id WHERE status IN (PLANNED,ACTIVE)` — максимум один open route на ticket.
 
 ### `outbox_events`
@@ -182,98 +146,34 @@ Dedup inbox ticket events, позволяющий Routing поддерживат
 | `payload` | `JSONB` | NOT NULL | Сериализованное тело события; JSONB позволяет сохранять контракт события без жёсткой табличной схемы. |
 | `processed_at` | `TIMESTAMP` | default now() | Время, когда потребитель закончил обработку события. |
 
+### Почему модель сделана именно так
 
-## 5. Методы сервиса
+Route identity отделена от recalculated fields/revision; inbox/outbox обеспечивают event consistency.
 
-| Метод | Назначение | Valhalla/DB |
-| --- | --- | --- |
-| `BuildRoute` | Stateless расчёт одного route без persistence. | Valhalla `/route`. |
-| `BuildMatrix` | Матрица distance/ETA между sets sources/targets. | Valhalla `/sources_to_targets`. |
-| `RankCandidates` | Ранжирует brigade candidates относительно destination. | Matrix + sort/filter reachable. |
-| `CreateRoute` | Вычисляет и сохраняет новый route aggregate. | Valhalla + PostgreSQL + outbox. |
-| `GetRoute` | Read persisted route. | PostgreSQL. |
-| `RecalculateRoute` | Пересчитывает route от current position и увеличивает revision. | Valhalla + transaction + event. |
-| `SetRouteStatus` | State transition PLANNED/ACTIVE/COMPLETED/CANCELLED. | PostgreSQL + outbox. |
-| `ListRoutes` | Фильтры ticket/brigade/status. | PostgreSQL. |
+Логические UUID другого сервиса не превращаются в cross-service FK: такая целостность проверяется доменным вызовом, событием или reconciliation.
 
+## 6. Машины состояний
 
-## 6. Ранжирование кандидатов
+`PLANNED -> ACTIVE|CANCELLED`; `ACTIVE -> COMPLETED|CANCELLED`; конечные COMPLETED/CANCELLED.
 
-```sequence-diagram
-typeface clean
-autoNumber on
-Dispatch [icon: server] > Routing [icon: route]: RankCandidates(destination,candidates)
-Routing > Valhalla [icon: map]: POST /sources_to_targets
-Valhalla > Routing: matrix(distance, ETA, reachable)
-Routing > Routing: sort/rank candidates
-Routing > Dispatch: ranked list
-```
+### Связанные flow-схемы
 
+- [`routing-business-logic.eraserdiagram`](../diagrams/routing-business-logic.eraserdiagram)
 
-Географически ближайшая brigade не обязательно имеет минимальный дорожный ETA. Поэтому Dispatch передаёт Routing фактические current positions, а ранжирование использует road matrix.
+## 7. Полная бизнес-логика
 
-## 7. Сохранение маршрута
+### 7.1. Все операции текущего Service layer
 
-```sequence-diagram
-typeface clean
-autoNumber on
-Dispatch > Routing: CreateRoute(ticket, brigade, origin, destination)
-Routing > Valhalla [icon: map]: POST /route
-Valhalla > Routing: polyline + distance + ETA + legs
-Routing > PostgreSQL [icon: postgresql]: BEGIN
-Routing > PostgreSQL: INSERT routes(status=PLANNED, revision=1)
-Routing > PostgreSQL: INSERT outbox routing event
-Routing > PostgreSQL: COMMIT
-Routing > Dispatch: persisted Route
-Routing --> Kafka [icon: kafka]: routing.events.v1 via relay
-```
-
-
-Persistence и outbox находятся после успешного calculation. Если Valhalla не смог построить route, DB aggregate не создаётся.
-
-## 8. Пересчёт и версия маршрута
-
-При уходе автомобиля с route или изменении условий можно пересчитать route от current position.
-
-`revision` позволяет:
-- различать старые/newer route events;
-- не применять stale event в Brigade проекция;
-- хранить causal ordering без глобальной transaction.
-
-## 9. Почему Routing больше не вызывает Location/Brigade напрямую
-
-Текущий Routing `main.go` не создаёт clients к Location и Brigade.
-
-Правильный flow:
-
-```text
-Dispatch -> Location: get current candidates
-Dispatch -> Routing: rank/build
-```
-
-Для background consistency Routing consumes Ticket events, а Brigade consumes Routing events.
-
-Так Routing остаётся специализированным compute/persistence service, а не orchestration hub.
-
-## 10. Kafka
-
-Input:
-
-```text
-tickets.events.v1
-```
-
-Output:
-
-```text
-routing.events.v1
-```
-
-Output публикуется Transactional Outbox.
-
-Ticket и Brigade используют routing events для собственных проекции/results.
-
-## Полная бизнес-логика и инварианты
+| Операция | Назначение | Проверки | Изменения / эффекты |
+|---|---|---|---|
+| `BuildRoute` | Проверка/вычисление | input/dependency validation | обычно read/compute |
+| `BuildMatrix` | Проверка/вычисление | input/dependency validation | обычно read/compute |
+| `RankCandidates` | Проверка/вычисление | input/dependency validation | обычно read/compute |
+| `CreateRoute` | Создание сущности/факта | validation, auth, uniqueness/текущее состояние | локальная запись; история/outbox/derived effects где предусмотрено |
+| `GetRoute` | Чтение/выборка | ID/filter + access область доступа | только чтение |
+| `RecalculateRoute` | Изменение состояния | текущая сущность + auth + доменные проверки | UPDATE/история/outbox/derived effects |
+| `ListRoutes` | Чтение/выборка | ID/filter + access область доступа | только чтение |
+| `SetRouteStatus` | Доменный transition | текущее состояние + auth | status/история/outbox/побочные эффекты |
 
 Routing Service изолирует дорожный расчёт и жизненный цикл persisted Route. Valhalla является вычислительным движком, но бизнес-состояние маршрута принадлежит Routing.
 
@@ -316,7 +216,7 @@ distance ASC
 
 ### `RecalculateRoute`
 
-- валидирует current position;
+- валидирует текущий position;
 - загружает существующий Route;
 - сохраняет destination;
 - повторно вызывает engine;
@@ -335,19 +235,9 @@ ACTIVE  -> COMPLETED
 ACTIVE  -> CANCELLED
 ```
 
-`COMPLETED/CANCELLED` terminal.
+`COMPLETED/CANCELLED` конечные.
 
-```flow-chart
-typeface clean
-Planned [label: PLANNED, color: blue]
-Active [label: ACTIVE, color: orange]
-Completed [label: COMPLETED, color: green]
-Cancelled [label: CANCELLED, color: gray]
-Planned > Active
-Planned > Cancelled
-Active > Completed
-Active > Cancelled
-```
+[Диаграмма вынесена в отдельный `.eraserdiagram`; см. разделы 18–19.]
 
 ### Ticket integration
 
@@ -365,34 +255,80 @@ Dependency failure не должен создавать пустой persisted R
 - status transition проверяется до UPDATE;
 - recalculation меняет revision существующего Route, а не создаёт новый logical Route.
 
-## 11. Сценарии отказов
+## 8. Авторизация
+
+Отдельной role-модели в service layer нет; Gateway/orchestrator отвечает за actor auth. Domain checks: IDs, open-route uniqueness, переход состояния.
+
+Gateway-auth не заменяет доменные проверки: владелецship, Department/Brigade область доступа и текущее состояние проверяются там, где сервис владеет моделью.
+
+## 9. Транзакционные границы
+
+Valhalla call вне PostgreSQL transaction; persisted Route + outbox фиксируются локально.
+
+ACID заканчивается на локальном хранилище сервиса. gRPC/Kafka/S3/SMTP вызовы не являются частью PostgreSQL transaction.
+
+## 10. Конкурентный доступ
+
+Partial unique open route на Ticket + state predicates; revision различает recalculations.
+
+## 11. Идемпотентность
+
+CreateRoute возвращает существующий open route той же Brigade; ticket inbox/outbox dedup events.
+
+## 12. Kafka
+
+**Публикует:** `routing.events.v1`.
+
+**Получает:** `tickets.events.v1` для local projection/context.
+
+## 13. Фоновые обработчики
+
+Outbox relay + Ticket consumer.
+
+## 14. Внешние зависимости
+
+PostgreSQL; Valhalla; Kafka.
+
+## 15. Работа при отказах
 
 - Valhalla timeout/unavailable → gRPC dependency error; не создавать fake route.
 - Kafka недоступна → route transaction всё равно commits, outbox выполняет повторные попытки.
-- Duplicate ticket event → inbox prevents repeated side effects.
-- Two concurrent create Маршруты for same ticket → DB partial unique index защищает one-open-route invariant.
+- Duplicate ticket event → inbox prevents repeated побочные эффекты.
+- Two conтекущий create Маршруты for same ticket → DB partial unique index защищает one-open-route invariant.
 - Recalculation event out of order → revision should be checked потребитель-ом.
 - Persisted JSON contract `calculation/options` требует backward-compatible migrations/versioning при изменении Go structs.
 
-## 12. Related
+## 16. Инварианты
 
-- [Dispatch](dispatch.md)
-- [Location](location.md)
-- [Brigade](brigade.md)
-- [Ticket](ticket.md)
-- [Kafka architecture](../architecture/kafka-event-architecture.md)
+- нет двух конфликтующих open routes на Ticket;
+- конечные route не активируется;
+- reachable candidates идут раньше unreachable;
+- Recalculate сохраняет ID и увеличивает revision.
 
+## 17. Особые случаи
 
----
+Rank: ETA ASC, затем distance ASC среди reachable. CreateRoute может переиспользовать open route same Brigade.
 
-## Исходники диаграмм
+## 18. Sequence diagrams
 
-Эти же диаграммы сохранены отдельно в `.eraserdiagram`, чтобы их можно было редактировать как diagram-as-code:
+Eraser DSL не встраивается в Markdown fenced-code, потому что Git Sync показывает такой блок как обычный код. Используются отдельные `.eraserdiagram`:
 
-- [`routing-erd.eraserdiagram`](../diagrams/routing-erd.eraserdiagram)
+- [`routing-business-logic.eraserdiagram`](../diagrams/routing-business-logic.eraserdiagram)
 - [`routing-sequence-2.eraserdiagram`](../diagrams/routing-sequence-2.eraserdiagram)
 - [`routing-sequence.eraserdiagram`](../diagrams/routing-sequence.eraserdiagram)
 
-## Дополнительная схема бизнес-логики
+## 19. ERD
 
-- [`routing-business-logic.eraserdiagram`](../diagrams/routing-business-logic.eraserdiagram) — основная схема бизнес-процесса.
+- [`routing-erd.eraserdiagram`](../diagrams/routing-erd.eraserdiagram) — редактируемая ERD.
+
+Полный список таблиц, полей, ограничений и индексов остаётся в разделе 5.
+
+## 20. Известные ограничения реализации
+
+- Valhalla availability критична для route operations.
+- Ticket projection eventual-consistent.
+- One-open-route constraint ограничивает будущие multi-route сценарии.
+
+---
+
+[К индексу сервисов](README.md) · [Индекс бизнес-логики](../reference/business-logic-index.md) · [Владение данными](../reference/data-владелецship.md)

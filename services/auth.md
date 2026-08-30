@@ -1,25 +1,8 @@
-# Auth Service — Подробное устройство
+# Auth Service — подробная документация
 
-> **Источник истины:** `test` @ `b944502fd1fd72ad91ab7a8f06851d90e7a5c19e`. Страница сверена с текущими моделями, сервисной логикой, репозиториями данных, миграциями и фактической конфигурацией зависимостей при запуске.
+> **Источник истины:** `automatic_system`, ветка `test`, commit `b944502fd1fd72ad91ab7a8f06851d90e7a5c19e`. Страница построена по текущим models, service/repository, handlers, workers/consumers и migrations.
 
-
-## Структура исходного кода
-
-Основные файлы, определяющие реализацию этого доменного контекста:
-
-```text
-Auth_Service/
-├── models/                 доменные структуры, enum и входные/выходные DTO
-├── src/core/service/       бизнес- и прикладная логика
-├── src/core/repository/    запросы к хранилищу и транзакционные операции
-├── src/core/handler/       преобразование gRPC-транспорта (если выделен отдельной папкой)
-├── src/cmd/server/         инициализация, зависимости, фоновые обработчики/потребители
-└── scheme/                 SQL/ClickHouse migrations
-```
-
-Если старый README расходится с реализацией, приоритет имеют `models`, `src/core/service`, фактическое подключение зависимостей при запуске в `src/cmd/server` и `scheme`.
-
-## 1. Назначение и доменный контекст
+## 1. Назначение сервиса
 
 Auth Service — единственный владелец состояния идентификации и безопасности. Его граница намеренно отделена от Profile: Auth знает про учётные данные, роли, sessions и жизненный цикл токенов, но не должен хранить рабочие должности, бригады, адреса заявок и прочую предметную модель.
 
@@ -40,29 +23,41 @@ Auth Service — единственный владелец состояния и
 - принадлежность к подразделению — Profile/Department;
 - правила авторизации конкретного домена — соответствующий доменный сервис.
 
-## 2. Внутреннее строение
+## 2. Границы ответственности
 
-Фактическая структура следует слоистой архитектуре:
+**Владеет:** учётными записями, password hashes, ролями, sessions, refresh tokens, one-time tokens, signing/JWKS material и auth events.
+
+**Не владеет:** UserProfile/WorkProfile, Department, Brigade, Ticket. Создание Profile при регистрации — внешний обязательный шаг, а не перенос владения.
+
+## 3. Внутреннее устройство
+
+Основные файлы, определяющие реализацию этого доменного контекста:
 
 ```text
-gRPC Handler
-   ↓ protobuf ↔ domain DTO mapping
-Service layer
-   ↓ business/security rules
-Repository / Tx repository
-   ↓
-PostgreSQL
+Auth_Service/
+├── models/                 доменные структуры, enum и входные/выходные DTO
+├── src/core/service/       бизнес- и прикладная логика
+├── src/core/repository/    запросы к хранилищу и транзакционные операции
+├── src/core/handler/       преобразование gRPC-транспорта (если выделен отдельной папкой)
+├── src/cmd/server/         инициализация, зависимости, фоновые обработчики/потребители
+└── scheme/                 SQL/ClickHouse migrations
 ```
 
-Сквозные компоненты:
-- почтовый компонент для verification/reset;
-- JWT signer/JWKS;
-- поддержка идемпотентности;
-- Transactional Outbox relay;
-- request-id, журналирование и телеметрия;
-- корректное завершение работы.
+Если старый README расходится с реализацией, приоритет имеют `models`, `src/core/service`, фактическое подключение зависимостей при запуске в `src/cmd/server` и `scheme`.
 
-## 3. Доменная модель
+```text
+Handler / transport adapter
+        ↓
+Service / business rules
+        ↓
+Repository / ports
+        ↓
+DB / external systems
+```
+
+Handler отвечает за транспортные данные и actor metadata, Service — за бизнес-правила и orchestration, Repository — за атомарные операции хранилища.
+
+## 4. Доменные сущности
 
 Основные Go-модели: `User`, `Session`, `RefreshToken`, `OneTimeToken`, `UserAuthInfo`.  
 `RegisterInput/LoginInput/...` являются DTO прикладных команд, а не сущности БД.
@@ -76,72 +71,9 @@ password_reset
 
 Access token не хранится в PostgreSQL. Он проверяется криптографически. Stateful security state находится в sessions/refresh token records.
 
-## 4. Модель данных
+## 5. База данных
 
-```entity-relationship-diagram
-notation crows-feet
-typeface clean
-users [icon: user, color: blue] {
-  id uuid pk
-  email varchar unique
-  username varchar unique
-  password_hash text
-  email_verified bool
-  is_active bool
-  created_at timestamptz
-  updated_at timestamptz
-}
-sessions [icon: monitor, color: blue] {
-  id uuid pk
-  user_id uuid fk
-  client_id varchar
-  ip inet
-  user_agent text
-  is_revoked bool
-  expires_at timestamptz
-}
-refresh_tokens [icon: key, color: orange] {
-  id uuid pk
-  user_id uuid fk
-  session_id uuid fk
-  token_hash text unique
-  is_revoked bool
-  used_at timestamptz
-  replaced_by_token_id uuid
-  expires_at timestamptz
-}
-roles [icon: shield, color: purple] {
-  id uuid pk
-  name varchar unique
-  description text
-}
-user_roles {
-  user_id uuid pk
-  role_id uuid pk
-  assigned_at timestamptz
-}
-one_time_tokens [icon: key-round, color: orange] {
-  id uuid pk
-  user_id uuid fk
-  token_hash text unique
-  type varchar
-  expires_at timestamptz
-  used_at timestamptz
-}
-outbox_events [icon: send, color: green] {
-  id uuid pk
-  aggregate_id uuid
-  event_type varchar
-  payload jsonb
-  status varchar
-}
-users.id < sessions.user_id
-users.id < refresh_tokens.user_id
-sessions.id < refresh_tokens.session_id
-users.id < user_roles.user_id
-roles.id < user_roles.role_id
-users.id < one_time_tokens.user_id
-```
+[Диаграмма вынесена в отдельный `.eraserdiagram`; см. разделы 18–19.]
 
 
 ### `users`
@@ -155,7 +87,7 @@ users.id < one_time_tokens.user_id
 | `username` | `VARCHAR(100)` | NOT NULL, UNIQUE | Человекочитаемое имя учётной записи. |
 | `password_hash` | `TEXT` | NOT NULL | bcrypt hash пароля. Raw password никогда не сохраняется. |
 | `email_verified` | `BOOLEAN` | NOT NULL, default `false` | Флаг завершённого email verification flow. |
-| `is_active` | `BOOLEAN` | NOT NULL, default `true` | Глобально отключает возможность аутентификации без удаления account history. |
+| `is_active` | `BOOLEAN` | NOT NULL, default `true` | Глобально отключает возможность аутентификации без удаления account история. |
 | `created_at` | `TIMESTAMPTZ` | NOT NULL, default `now()` | Время создания записи; используется для аудита, сортировки и политик хранения и типовых запросов. |
 | `updated_at` | `TIMESTAMPTZ` | NOT NULL, default `now()` | Время последнего изменения записи. |
 
@@ -310,112 +242,42 @@ Transactional Outbox для надёжной публикации auth domain ev
 
 **Индексы и типовые запросы**
 
-- UNIQUE `(actor_key, operation, idempotency_key)` — одна операция на key в actor scope.
+- UNIQUE `(actor_key, operation, idempotency_key)` — одна операция на key в actor область доступа.
 - `expires_at` — cleanup старых результатов.
 - `status` — polling/recovery зависших PROCESSING записей.
 
+### Почему модель сделана именно так
 
-## 5. Методы сервиса
+User, Session, RefreshToken и OneTimeToken разделены по lifetime и чувствительности; outbox/idempotency вынесены для надёжности команд и событий.
 
-| Метод | Назначение | Ключевые side effects |
-| --- | --- | --- |
-| `Register` | Создаёт account после validation/uniqueness/password hashing. | `users`; verification token/mail; domain event. |
-| `Login` | Проверяет учётные данные и создаёт отдельную session. | `sessions`, `refresh_tokens`, access JWT. |
-| `Refresh` | Выполняет ротация refresh token. | Отзывает/помечает old token, создаёт новый token pair. |
-| `Logout` | Отзывает одну session. | Session + все её refresh tokens становятся revoked. |
-| `LogoutAll` | Отзывает все sessions пользователя. | Массовая invalidation refresh/session state. |
-| `GetUserAuthInfo` | Возвращает identity модель для чтения. | Чтение user + roles/permissions. |
-| `GetJWKS` | Отдаёт публичный key material. | Не раскрывает private key. |
-| `ChangePassword` | Проверяет old password и меняет bcrypt hash. | Может инвалидировать current/all sessions. |
-| `SendVerification` | Выпускает новый verification token. | Инвалидирует старые usable tokens; отправляет email. |
-| `VerifyEmail` | Поглощает one-time token. | `email_verified=true`, token `used_at`. |
-| `RequestPasswordReset` | Создаёт password-reset token. | Email dispatch; anti-enumeration semantics должны сохраняться. |
-| `ResetPassword` | Меняет пароль по reset token. | Отзывает все sessions/refresh tokens. |
+Логические UUID другого сервиса не превращаются в cross-service FK: такая целостность проверяется доменным вызовом, событием или reconciliation.
 
+## 6. Машины состояний
 
-## 6. Процесс входа
+Нет одной enum-машины, но есть независимые lifecycle: Session `ACTIVE -> REVOKED/EXPIRED`; Refresh token `ISSUED -> REPLACED/REVOKED/EXPIRED`; one-time token `ISSUED -> USED/REVOKED/EXPIRED`; User отдельно имеет `is_active` и `email_verified`.
 
-```sequence-diagram
-typeface clean
-autoNumber on
-Client [icon: user] > Gateway [icon: gateway]: POST /auth/login
-Gateway > Auth [icon: server]: Login(email,password,client metadata)
-Auth > PostgreSQL [icon: postgresql]: Load user + roles
-Auth > Auth: bcrypt.CompareHashAndPassword
-Auth > PostgreSQL: Create session
-Auth > Auth: Sign RSA access JWT
-Auth > Auth: Generate opaque refresh token
-Auth > PostgreSQL: Store refresh token hash
-Auth > Gateway: access + refresh + session_id
-Gateway > Client: tokens
-```
+### Связанные flow-схемы
 
+- [`auth-business-logic.eraserdiagram`](../diagrams/auth-business-logic.eraserdiagram)
 
-Главная причина хранить session отдельно от refresh token — возможность отозвать конкретное устройство, вести жизненный цикл client login и связывать цепочку rotation с одной server-side Граница безопасности.
+## 7. Полная бизнес-логика
 
-## 7. Ротация refresh token
+### 7.1. Все операции текущего Service layer
 
-```sequence-diagram
-typeface clean
-autoNumber on
-Client > Gateway: POST /auth/refresh
-Gateway > Auth: Refresh(raw refresh token)
-Auth > Auth: Hash supplied token
-Auth > PostgreSQL: Find refresh token + session
-alt [label: token/session valid] {
-  Auth > PostgreSQL: Mark old token used/revoked
-  Auth > Auth: Generate new token pair
-  Auth > PostgreSQL: Store new refresh hash + replacement chain
-  Auth > Gateway: New access + refresh
-}
-else [label: expired/revoked/replayed] {
-  Auth > Gateway: Unauthenticated / invalid token
-}
-```
-
-
-`used_at` + `replaced_by_token_id` позволяют отличить нормальную rotation от повторного использования старого token. Это значительно сильнее простой модели «долгоживущий refresh token без состояния».
-
-## 8. Модель безопасности JWT/JWKS
-
-- private RSA key принадлежит Auth;
-- API Gateway не должен иметь private key;
-- Gateway локально проверяет access token public key;
-- в JWT передаются user/session/roles и стандартные claims;
-- downstream сервисы получают контекст инициатора после Gateway validation;
-- sensitive operations всё равно обязаны выполнять собственные role/domain checks.
-
-## 9. Идемпотентность
-
-Write operation может быть обёрнута ключом `(actor_key, operation, idempotency_key)`. `request_hash` защищает от опасного случая, когда caller повторно использует тот же key для другого payload. Завершённый result можно вернуть повторно без второго side effect.
-
-## 10. События и согласованность
-
-Auth пишет domain mutation и `outbox_events` в одной PostgreSQL transaction, после чего relay публикует в Kafka topic `auth.events.v1`.
-
-Это даёт **at-least-once delivery** на границе производитель → Kafka. потребители должны оставаться idempotent.
-
-## 11. Безопасность и обработка отказов
-
-- Raw password, raw refresh/reset/verification token нельзя логировать.
-- Refresh token хранится только как hash.
-- Logout не требует физического удаления security history.
-- Password reset должен revoke все sessions, потому что считается recovery event.
-- Failed mail delivery не должен приводить к сохранению raw token.
-- Cleanup jobs должны удалять expired idempotency/one-time/session records с учётом audit policy.
-- Таблица `signing_keys` содержит private PEM и потому требует особенно строгого доступа, если реально используется runtime-ом.
-
-## 12. Related
-
-- [Входящий трафик и API Gateway](../architecture/ingress-api-gateway.md)
-- [Profile Service](profile.md)
-- [Kafka architecture](../architecture/kafka-event-architecture.md)
-- [Архитектура безопасности](../architecture/security.md)
-
-
----
-
-## Полная бизнес-логика и инварианты
+| Операция | Назначение | Проверки | Изменения / эффекты |
+|---|---|---|---|
+| `Register` | Регистрация account и UserProfile | validation, unique email, bcrypt | users + Profile; compensation при Profile error |
+| `Login` | Session и token pair | active user, bcrypt | session + refresh hash + JWT; cleanup при partial failure |
+| `Refresh` | Ротация refresh | expiry/replaced/session/client | new pair, old token закрывается |
+| `Logout` | Доменная операция | validation + authorization | изменение/чтение по service logic |
+| `LogoutAll` | Доменная операция | validation + authorization | изменение/чтение по service logic |
+| `GetUserAuthInfo` | Чтение/выборка | ID/filter + access область доступа | только чтение |
+| `GetJWKS` | Чтение/выборка | ID/filter + access область доступа | только чтение |
+| `ChangePassword` | Доменный transition | текущее состояние + auth | status/история/outbox/побочные эффекты |
+| `SendVerification` | Доменная операция | validation + authorization | изменение/чтение по service logic |
+| `VerifyEmail` | Доменная операция | validation + authorization | изменение/чтение по service logic |
+| `RequestPasswordReset` | Доменная операция | validation + authorization | изменение/чтение по service logic |
+| `ResetPassword` | Доменная операция | validation + authorization | изменение/чтение по service logic |
 
 Этот раздел описывает фактическое поведение `Auth Service` по текущему `Auth_Service/src/core/service/auth_service.go` и транзакционным операциям repository.
 
@@ -435,7 +297,7 @@ Auth пишет domain mutation и `outbox_events` в одной PostgreSQL tran
 ### Регистрация — `Register`
 
 1. Валидируется `RegisterInput`.
-2. Операция запускается через idempotency для внешнего side effect.
+2. Операция запускается через idempotency для внешнего побочный эффект.
 3. Auth проверяет отсутствие пользователя с таким email.
 4. Пароль хешируется bcrypt.
 5. Создаётся user с `is_active=true`, `email_verified=false`.
@@ -446,25 +308,7 @@ Auth пишет domain mutation и `outbox_events` в одной PostgreSQL tran
 
 Таким образом регистрация не является распределённой ACID-транзакцией, но не должна намеренно оставлять Auth user без обязательного Profile.
 
-```sequence-diagram
-typeface clean
-autoNumber on
-Client [icon: user] > Gateway [icon: gateway]: POST /auth/register
-Gateway > Auth [icon: shield]: Register
-Auth > PostgreSQL [icon: postgresql]: проверить email
-Auth > Auth: bcrypt(password)
-Auth > PostgreSQL: создать user
-Auth > Profile [icon: user]: CreateUserProfile
-alt [label: profile created] {
-  Profile > Auth: OK
-  Auth > Gateway: user_id
-}
-else [label: profile failed] {
-  Profile > Auth: error
-  Auth > PostgreSQL: DeleteUserRegistration
-  Auth > Gateway: error
-}
-```
+[Диаграмма вынесена в отдельный `.eraserdiagram`; см. разделы 18–19.]
 
 ### Вход — `Login`
 
@@ -540,7 +384,7 @@ else [label: profile failed] {
 
 ### Идемпотентность и внешние побочные эффекты
 
-Операции с SMTP/Profile особенно чувствительны к сетевым timeout: вызывающая сторона может не знать, выполнился side effect или нет. Поэтому `Register`, `SendVerification`, `RequestPasswordReset` используют специальный idempotency path для внешних эффектов. Повтор с тем же ключом должен вернуть сохранённый результат, а не отправить второе письмо или создать второй Profile.
+Операции с SMTP/Profile особенно чувствительны к сетевым timeout: вызывающая сторона может не знать, выполнился побочный эффект или нет. Поэтому `Register`, `SendVerification`, `RequestPasswordReset` используют специальный idempotency path для внешних эффектов. Повтор с тем же ключом должен вернуть сохранённый результат, а не отправить второе письмо или создать второй Profile.
 
 ### Транзакционные границы и компенсации
 
@@ -555,14 +399,75 @@ else [label: profile failed] {
 
 Gateway должен сохранять различие между validation/auth/domain conflict и технической ошибкой, а не превращать всё в общий `500`.
 
-## Исходники диаграмм
+## 8. Авторизация
 
-Эти же диаграммы сохранены отдельно в `.eraserdiagram`, чтобы их можно было редактировать как diagram-as-code:
+Публичные/token-based: Register, Login, Refresh, VerifyEmail, RequestPasswordReset, ResetPassword, GetJWKS. User-область доступаd: Logout, LogoutAll, GetUserAuthInfo, ChangePassword, SendVerification. Внутренние проверки: active user, bcrypt, session владелецship, client binding, token type/expiry/used/replaced.
 
-- [`auth-erd.eraserdiagram`](../diagrams/auth-erd.eraserdiagram)
+Gateway-auth не заменяет доменные проверки: владелецship, Department/Brigade область доступа и текущее состояние проверяются там, где сервис владеет моделью.
+
+## 9. Транзакционные границы
+
+Локальные user/session/token изменения выполняются транзакционно. Profile и SMTP вне Auth transaction; используются compensation, cleanup и idempotency.
+
+ACID заканчивается на локальном хранилище сервиса. gRPC/Kafka/S3/SMTP вызовы не являются частью PostgreSQL transaction.
+
+## 10. Конкурентный доступ
+
+Unique email + atomic refresh rotation + session/token state защищают от двойной выдачи. Сетевые повторы закрываются idempotency.
+
+## 11. Идемпотентность
+
+`idempotency_keys` используется для write-команд, особенно Register/verification/reset с внешними побочные эффекты.
+
+## 12. Kafka
+
+**Публикует:** `auth.events.v1` через transactional outbox.
+
+**Получает:** основной business consumer отсутствует.
+
+## 13. Фоновые обработчики
+
+Outbox relay публикует Auth events. Других постоянных background workers нет.
+
+## 14. Внешние зависимости
+
+PostgreSQL; Profile Service при Register; SMTP/mail provider; RSA private/public key material.
+
+## 15. Работа при отказах
+
+Failure paths сложных операций разобраны в разделе 7. Общий принцип: частичный внешний побочный эффект нельзя маскировать под одну несуществующую distributed transaction.
+
+## 16. Инварианты
+
+- raw password/refresh/one-time token не хранится;
+- revoked/expired session не refresh-ится;
+- использованный refresh не применяется повторно;
+- password reset отзывает sessions.
+
+## 17. Особые случаи
+
+Anti-enumeration: reset неизвестного email возвращает успех. TTL нового refresh ограничен session lifetime. При неполном Login session очищается.
+
+## 18. Sequence diagrams
+
+Eraser DSL не встраивается в Markdown fenced-code, потому что Git Sync показывает такой блок как обычный код. Используются отдельные `.eraserdiagram`:
+
+- [`auth-business-logic.eraserdiagram`](../diagrams/auth-business-logic.eraserdiagram)
 - [`auth-sequence-2.eraserdiagram`](../diagrams/auth-sequence-2.eraserdiagram)
 - [`auth-sequence.eraserdiagram`](../diagrams/auth-sequence.eraserdiagram)
 
-## Дополнительная схема бизнес-логики
+## 19. ERD
 
-- [`auth-business-logic.eraserdiagram`](../diagrams/auth-business-logic.eraserdiagram) — основная схема бизнес-процесса.
+- [`auth-erd.eraserdiagram`](../diagrams/auth-erd.eraserdiagram) — редактируемая ERD.
+
+Полный список таблиц, полей, ограничений и индексов остаётся в разделе 5.
+
+## 20. Известные ограничения реализации
+
+- Register использует compensation вместо distributed transaction с Profile.
+- SMTP не ACID с БД.
+- Signing secrets требуют внешнего secret-management.
+
+---
+
+[К индексу сервисов](README.md) · [Индекс бизнес-логики](../reference/business-logic-index.md) · [Владение данными](../reference/data-владелецship.md)

@@ -1,9 +1,38 @@
-# Brigade Service — Подробное устройство
+# Brigade Service — подробная документация
 
-> **Источник истины:** `test` @ `b944502fd1fd72ad91ab7a8f06851d90e7a5c19e`. Страница сверена с текущими моделями, сервисной логикой, репозиториями данных, миграциями и фактической конфигурацией зависимостей при запуске.
+> **Источник истины:** `automatic_system`, ветка `test`, commit `b944502fd1fd72ad91ab7a8f06851d90e7a5c19e`. Страница построена по текущим models, service/repository, handlers, workers/consumers и migrations.
 
+## 1. Назначение сервиса
 
-## Структура исходного кода
+Brigade Service — operational доменный контекст рабочих бригад. Он отвечает не просто за CRUD brigades, а за **готовность реального исполнителя к назначению на ticket**.
+
+Он владеет:
+- brigade aggregate;
+- members и роли внутри brigade;
+- availability каждого member;
+- каталог навыков;
+- brigade capabilities;
+- schedule;
+- service zones;
+- state/история;
+- local проекции Profile/Routing/Ticket events.
+
+Он **не владеет**:
+- Auth user;
+- WorkProfile;
+- Department;
+- Ticket;
+- Route.
+
+Их IDs — logical references либо проекции.
+
+## 2. Границы ответственности
+
+**Владеет:** Brigade, members, member roles/availability, skill catalog, brigade skills, schedules, zones, история и локальные Profile/Routing/Ticket projections.
+
+**Не владеет:** WorkProfile, Department, Ticket lifecycle, Route, текущий Location.
+
+## 3. Внутреннее устройство
 
 Основные файлы, определяющие реализацию этого доменного контекста:
 
@@ -19,64 +48,19 @@ Brigade_Service/
 
 Если старый README расходится с реализацией, приоритет имеют `models`, `src/core/service`, фактическое подключение зависимостей при запуске в `src/cmd/server` и `scheme`.
 
-## 1. Назначение и зона ответственности
-
-Brigade Service — operational доменный контекст рабочих бригад. Он отвечает не просто за CRUD brigades, а за **готовность реального исполнителя к назначению на ticket**.
-
-Он владеет:
-- brigade aggregate;
-- members и роли внутри brigade;
-- availability каждого member;
-- каталог навыков;
-- brigade capabilities;
-- schedule;
-- service zones;
-- state/history;
-- local проекции Profile/Routing/Ticket events.
-
-Он **не владеет**:
-- Auth user;
-- WorkProfile;
-- Department;
-- Ticket;
-- Route.
-
-Их IDs — logical references либо проекции.
-
-## 2. Внутреннее устройство
-
 ```text
-gRPC Handler
-   |
-   +--> BrigadeService
-   +--> MemberService
-   +--> SkillService
-   +--> ScheduleService
-   +--> ZoneService
-             |
-             v
-       Repositories
-             |
-        PostgreSQL/PostGIS
-
-Kafka consumers
-   -> inbox tables
-   -> локальная проекцияs
+Handler / transport adapter
+        ↓
+Service / business rules
+        ↓
+Repository / ports
+        ↓
+DB / external systems
 ```
 
-Синхронные зависимости:
-- Department Service;
-- Profile Service.
+Handler отвечает за транспортные данные и actor metadata, Service — за бизнес-правила и orchestration, Repository — за атомарные операции хранилища.
 
-Async dependencies:
-- `profiles.events.v1`;
-- `routing.events.v1`;
-- `tickets.events.v1`.
-
-производитель:
-- `brigades.events.v1`.
-
-## 3. Модель состояния агрегата
+## 4. Доменные сущности
 
 Brigade statuses:
 
@@ -91,7 +75,7 @@ OFFLINE
 ARCHIVED
 ```
 
-`ACTIVE` и `AVAILABLE` — не одно и то же. `ACTIVE` описывает жизненный цикл, а `AVAILABLE/BUSY/ON_ROUTE/...` — operational state.
+`ACTIVE` и `AVAILABLE` — не одно и то же. `ACTIVE` описывает жизненный цикл, а `AVAILABLE/BUSY/ON_ROUTE/...` — операционное состояние.
 
 Member availability также отдельна:
 
@@ -102,81 +86,9 @@ UNAVAILABLE
 
 Поэтому brigade может существовать и быть active, но не быть назначаемой из-за состава, расписания, location или состояния.
 
-## 4. Модель данных
+## 5. База данных
 
-```entity-relationship-diagram
-notation crows-feet
-typeface clean
-brigades [icon: users, color: blue] {
-  id uuid pk
-  department_id uuid
-  name varchar
-  status varchar
-  specialization varchar
-}
-brigade_members [icon: user, color: blue] {
-  id uuid pk
-  brigade_id uuid fk
-  user_id uuid
-  profile_id uuid
-  role varchar
-  active bool
-  availability_status varchar
-}
-skills [icon: wrench, color: purple] {
-  id uuid pk
-  code varchar unique
-  name varchar
-  active bool
-}
-brigade_skills {
-  id uuid pk
-  brigade_id uuid fk
-  skill_id uuid fk
-  active bool
-}
-brigade_schedule [icon: calendar, color: orange] {
-  id uuid pk
-  brigade_id uuid fk
-  day_of_week smallint
-  starts_at time
-  ends_at time
-  timezone varchar
-  active bool
-}
-brigade_zones [icon: map, color: green] {
-  id uuid pk
-  brigade_id uuid fk
-  department_id uuid
-  zone geography
-  priority int
-  active bool
-}
-brigade_member_skills [icon: sparkles, color: green] {
-  id uuid pk
-  brigade_id uuid fk
-  member_id uuid fk
-  work_profile_id uuid
-  skill_id uuid
-  source_grant_id uuid
-  active bool
-}
-brigade_route_projection [icon: route, color: purple] {
-  brigade_id uuid pk
-  route_id uuid unique
-  ticket_id uuid
-  route_status varchar
-  revision int
-}
-brigades.id < brigade_members.brigade_id
-brigades.id < brigade_skills.brigade_id
-skills.id < brigade_skills.skill_id
-brigades.id < brigade_schedule.brigade_id
-brigades.id < brigade_zones.brigade_id
-brigades.id < brigade_member_skills.brigade_id
-brigade_members.id < brigade_member_skills.member_id
-brigades.id - brigade_route_projection.brigade_id
-```
+[Диаграмма вынесена в отдельный `.eraserdiagram`; см. разделы 18–19.]
 
 
 ### `brigades`
@@ -342,7 +254,7 @@ PostGIS service areas конкретной brigade.
 | --- | --- | --- | --- |
 | `id` | `UUID` | PK | Первичный ключ сущности. |
 | `brigade_id` | `UUID` | FK → brigades | Логическая ссылка на Brigade Service либо локальный FK, если таблица принадлежит Brigade Service. |
-| `department_id` | `UUID` | NOT NULL | Denormalized logical department для scoped geo queries. |
+| `department_id` | `UUID` | NOT NULL | Denormalized logical department для область доступаd geo queries. |
 | `name` | `VARCHAR(255)` | NOT NULL |  |
 | `zone` | `GEOGRAPHY(GEOMETRY,4326)` | NOT NULL; Polygon/MultiPolygon | WGS84 зона обслуживания. |
 | `priority` | `INT` | default 0 | Приоритет overlapping zones. |
@@ -353,7 +265,7 @@ PostGIS service areas конкретной brigade.
 **Индексы и типовые запросы**
 
 - `zone` GiST — spatial проверки попадания точки в полигон queries.
-- `department_id`, `brigade_id`, `active`, `priority` — scoped selection.
+- `department_id`, `brigade_id`, `active`, `priority` — область доступаd selection.
 
 ### `inbox_events`
 
@@ -423,7 +335,7 @@ Dedup inbox routing events.
 
 | Поле | Тип | Ограничения / default | Зачем нужно |
 | --- | --- | --- | --- |
-| `brigade_id` | `UUID` | PK, FK → brigades | Одна current route проекция на brigade. |
+| `brigade_id` | `UUID` | PK, FK → brigades | Одна текущий route проекция на brigade. |
 | `route_id` | `UUID` | NOT NULL, UNIQUE | Route aggregate ID. |
 | `ticket_id` | `UUID` | NOT NULL | Логическая ссылка на Ticket Service либо локальный FK внутри Ticket domain. |
 | `route_status` | `VARCHAR(32)` | CHECK | `PLANNED\|ACTIVE\|COMPLETED\|CANCELLED`. |
@@ -445,121 +357,71 @@ Dedup inbox ticket жизненный цикл events.
 | `payload` | `JSONB` | NOT NULL | Сериализованное тело события; JSONB позволяет сохранять контракт события без жёсткой табличной схемы. |
 | `processed_at` | `TIMESTAMP` | default now() | Время, когда потребитель закончил обработку события. |
 
+### Почему модель сделана именно так
 
-## 5. Публичные и прикладные методы
+Brigade aggregate разделён на membership, skills, schedule, zones и histories; inbox/projection tables устраняют cross-service joins.
 
-| Подсистема | Основные методы | Назначение |
-| --- | --- | --- |
-| Brigade aggregate | `CreateBrigade`, `GetBrigadeByID`, `ListBrigades`, `UpdateBrigade`, `DeactivateBrigade`, `ArchiveBrigade`, `SetBrigadeStatus`, `GetBrigadeStatusHistory` | жизненный цикл aggregate и машиной состояний. |
-| Dispatch/readiness | `GetAvailableBrigades`, `CheckBrigadeCanHandleTicket` | Кандидаты и проверка operational capability. |
-| Members | `AddBrigadeMember`, `RemoveBrigadeMember`, `ChangeBrigadeMemberRole`, `SetBrigadeMemberAvailability`, `List...`, history methods, `GetBrigadeByUserID` | Состав и availability. |
-| Skills | `CreateSkill`, `UpdateSkill`, `DeactivateSkill`, `ListSkills`, `Add/Remove/ListBrigadeSkill` | Глобальный catalogue + brigade capabilities. |
-| Schedule | `SetBrigadeSchedule`, `ListBrigadeSchedule` | Рабочие интервалы. |
-| Zones | `Create/Update/Delete/ListBrigadeZone`, `CheckBrigadeCoversPoint`, `FindBrigadesByPoint` | PostGIS service areas. |
+Логические UUID другого сервиса не превращаются в cross-service FK: такая целостность проверяется доменным вызовом, событием или reconciliation.
 
+## 6. Машины состояний
 
-## 6. Добавление участника в бригаду
+Brigade: `ACTIVE`, `INACTIVE`, `AVAILABLE`, `BUSY`, `ON_ROUTE`, `ON_SITE`, `OFFLINE`, `ARCHIVED`. `AVAILABLE` требует readiness. Member availability — отдельное `AVAILABLE/UNAVAILABLE`.
 
-```sequence-diagram
-typeface clean
-autoNumber on
-Admin [icon: user] > Gateway [icon: gateway]: Add brigade member
-Gateway > Brigade [icon: server]: AddBrigadeMember
-Brigade > PostgreSQL [icon: postgresql]: Load brigade
-Brigade > Profile [icon: server]: Check/resolve work profile if required
-Brigade > Brigade: validate department + role + active membership
-Brigade > PostgreSQL: BEGIN
-Brigade > PostgreSQL: INSERT brigade_members
-Brigade > PostgreSQL: INSERT brigade_member_history(ADDED)
-Brigade > PostgreSQL: seed member-skill projection
-Brigade > PostgreSQL: INSERT outbox event
-Brigade > PostgreSQL: COMMIT
-Brigade > Gateway: member
-```
+### Связанные flow-схемы
 
+- [`brigade-business-logic.eraserdiagram`](../diagrams/brigade-business-logic.eraserdiagram)
 
-При добавлении фоновый обработчик-а сервис должен проверить не только UUID format, но и business compatibility: active WorkProfile и совпадающий department. Именно поэтому direct SQL FK на Profile DB не заменяет service-level validation.
+## 7. Полная бизнес-логика
 
-## 7. Готовность бригады к назначению
+### 7.1. Все операции текущего Service layer
 
-```sequence-diagram
-typeface clean
-autoNumber on
-Dispatch [icon: server] > Brigade [icon: users]: GetAvailableBrigades
-Brigade > PostgreSQL [icon: postgresql]: filter department/status/skills/zones
-Brigade > Dispatch: candidates
-Dispatch > Brigade: CheckBrigadeCanHandleTicket
-Brigade > PostgreSQL: check status + zone + required skills + roles
-Brigade > Dispatch: CanHandle + reasons
-Dispatch > Brigade: SetBrigadeStatus(BUSY)
-Brigade > PostgreSQL: state transition + history + outbox
-Brigade > Dispatch: reserved
-```
-
-
-`CheckBrigadeCanHandleTicket` объединяет несколько invariants:
-1. brigade существует;
-2. принадлежит department заявки;
-3. жизненный цикл/operational status допускает assignment;
-4. ticket location попадает в service zone, если zones обязательны;
-5. brigade имеет required skills;
-6. active members покрывают required roles;
-7. projected фоновый обработчик skills ещё действительны.
-
-Возвращение списка `Reasons` вместо только boolean полезно для UI/dispatcher explanation.
-
-## 8. Проекции и зачем они нужны
-
-### Проекция Profile
-
-`brigade_member_skills` позволяет отвечать на skill/readiness queries без synchronous fan-out к Profile для каждого кандидата. Источник истины остаётся Profile, а Brigade хранит operational проекция.
-
-### Проекция Routing
-
-`brigade_route_projection` позволяет Brigade понимать route жизненный цикл без прямого gRPC клиента к Routing.
-
-### Inbox событий Ticket
-
-Ticket жизненный цикл events помогают синхронизировать brigade state после завершения/cancel заявки.
-
-Это пример осознанного перехода от runtime coupling к **eventual consistency + local модели для чтения**.
-
-## 9. Пространственная модель
-
-`brigade_zones.zone` использует PostGIS geography SRID 4326 и GiST. Это позволяет выполнять проверки попадания точки в полигон/coverage checks в БД, а не загружать GeoJSON и обходить polygons в Go.
-
-`department_id` дублируется в zone намеренно для department-scoped geo queries.
-
-## 10. Модель истории
-
-Изменения состава/status не теряются:
-- `brigade_status_history`;
-- `brigade_member_history`;
-- `brigade_member_status_history`.
-
-Это важно для:
-- расследования неправильного assignment;
-- operational analytics;
-- audit;
-- восстановления последовательности state transitions.
-
-## 11. Идемпотентность и события
-
-Domain write должен быть совместим с idempotency key и Transactional Outbox. Повторный Gateway request не должен создать второго member/status transition, а publish failure не должен откатить уже committed business state.
-
-## Полная бизнес-логика и инварианты
+| Операция | Назначение | Проверки | Изменения / эффекты |
+|---|---|---|---|
+| `CreateBrigade` | Создание сущности/факта | validation, auth, uniqueness/текущее состояние | локальная запись; история/outbox/derived effects где предусмотрено |
+| `GetBrigadeByID` | Чтение/выборка | ID/filter + access область доступа | только чтение |
+| `ListBrigades` | Чтение/выборка | ID/filter + access область доступа | только чтение |
+| `UpdateBrigade` | Изменение состояния | текущая сущность + auth + доменные проверки | UPDATE/история/outbox/derived effects |
+| `DeactivateBrigade` | Удаление/деактивация | auth + protective invariants | локальное удаление/изменение состояния + cleanup/event |
+| `ArchiveBrigade` | Доменная операция | validation + authorization | изменение/чтение по service logic |
+| `SetBrigadeStatus` | Доменный transition | текущее состояние + auth | status/история/outbox/побочные эффекты |
+| `GetBrigadeStatusHistory` | Чтение/выборка | ID/filter + access область доступа | только чтение |
+| `GetAvailableBrigades` | Чтение/выборка | ID/filter + access область доступа | только чтение |
+| `CheckBrigadeCanHandleTicket` | Проверка/вычисление | input/dependency validation | обычно read/compute |
+| `AddBrigadeMember` | Доменная операция | validation + authorization | изменение/чтение по service logic |
+| `RemoveBrigadeMember` | Удаление/деактивация | auth + protective invariants | локальное удаление/изменение состояния + cleanup/event |
+| `ChangeBrigadeMemberRole` | Доменный transition | текущее состояние + auth | status/история/outbox/побочные эффекты |
+| `SetBrigadeMemberAvailability` | Доменный transition | текущее состояние + auth | status/история/outbox/побочные эффекты |
+| `ListBrigadeMembers` | Чтение/выборка | ID/filter + access область доступа | только чтение |
+| `GetBrigadeMemberHistory` | Чтение/выборка | ID/filter + access область доступа | только чтение |
+| `GetBrigadeMemberStatusHistory` | Чтение/выборка | ID/filter + access область доступа | только чтение |
+| `GetBrigadeByUserID` | Чтение/выборка | ID/filter + access область доступа | только чтение |
+| `CreateSkill` | Создание сущности/факта | validation, auth, uniqueness/текущее состояние | локальная запись; история/outbox/derived effects где предусмотрено |
+| `UpdateSkill` | Изменение состояния | текущая сущность + auth + доменные проверки | UPDATE/история/outbox/derived effects |
+| `DeactivateSkill` | Удаление/деактивация | auth + protective invariants | локальное удаление/изменение состояния + cleanup/event |
+| `ListSkills` | Чтение/выборка | ID/filter + access область доступа | только чтение |
+| `AddBrigadeSkill` | Доменная операция | validation + authorization | изменение/чтение по service logic |
+| `RemoveBrigadeSkill` | Удаление/деактивация | auth + protective invariants | локальное удаление/изменение состояния + cleanup/event |
+| `ListBrigadeSkills` | Чтение/выборка | ID/filter + access область доступа | только чтение |
+| `SetBrigadeSchedule` | Доменный transition | текущее состояние + auth | status/история/outbox/побочные эффекты |
+| `ListBrigadeSchedule` | Чтение/выборка | ID/filter + access область доступа | только чтение |
+| `CreateBrigadeZone` | Создание сущности/факта | validation, auth, uniqueness/текущее состояние | локальная запись; история/outbox/derived effects где предусмотрено |
+| `UpdateBrigadeZone` | Изменение состояния | текущая сущность + auth + доменные проверки | UPDATE/история/outbox/derived effects |
+| `DeleteBrigadeZone` | Удаление/деактивация | auth + protective invariants | локальное удаление/изменение состояния + cleanup/event |
+| `ListBrigadeZones` | Чтение/выборка | ID/filter + access область доступа | только чтение |
+| `CheckBrigadeCoversPoint` | Проверка/вычисление | input/dependency validation | обычно read/compute |
+| `FindBrigadesByPoint` | Доменная операция | validation + authorization | изменение/чтение по service logic |
 
 Brigade Service владеет Brigade aggregate, участниками, навыками, расписанием и зонами обслуживания. Для Dispatch статус `AVAILABLE` означает фактическую готовность, а не только значение поля.
 
 ### Создание Brigade
 
 1. Валидируется input.
-2. Проверяется actor role/Department scope.
+2. Проверяется actor role/Department область доступа.
 3. Department Service вызывается синхронно; временные ошибки допускают ограниченный retry.
 4. Department обязан иметь статус `ACTIVE`.
 5. Repository создаёт Brigade; duplicate возвращается как `ErrAlreadyExists`.
 
-### Чтение и scope
+### Чтение и область доступа
 
 `GetBrigadeByID`:
 - admin/dispatcher проходят Department-check;
@@ -568,7 +430,7 @@ Brigade Service владеет Brigade aggregate, участниками, нав
 `ListBrigades`:
 - admin видит общий набор;
 - dispatcher автоматически ограничивается своим Department;
-- произвольная роль не может обойти organizational scope.
+- произвольная роль не может обойти organizational область доступа.
 
 ### Статус и readiness
 
@@ -576,35 +438,19 @@ Brigade Service владеет Brigade aggregate, участниками, нав
 
 Для перехода в `ACTIVE` repository возвращает причины базовой неготовности. Для `AVAILABLE` дополнительно запрещено исходное состояние `INACTIVE/ARCHIVED`, после чего выполняется более строгий readiness check.
 
-```flow-chart
-typeface clean
-Inactive [label: INACTIVE, color: gray]
-Active [label: ACTIVE, color: blue]
-Available [label: AVAILABLE, color: green]
-Busy [label: BUSY, color: orange]
-OnRoute [label: ON_ROUTE, color: purple]
-OnSite [label: ON_SITE, color: purple]
-Archived [label: ARCHIVED, color: red]
-Inactive > Active: readiness OK
-Active > Available: readiness OK
-Available > Busy: dispatch reservation
-Busy > OnRoute: assigned
-OnRoute > OnSite: arrived
-Busy > Available: release/compensation
-Active > Archived: admin
-```
+[Диаграмма вынесена в отдельный `.eraserdiagram`; см. разделы 18–19.]
 
 ### Добавление участника
 
 `AddBrigadeMember` выполняет цепочку:
-1. Validate input и Brigade scope.
+1. Validate input и Brigade область доступа.
 2. Если Profile integration обязательна, отсутствие Profile client → `ErrDependencyUnavailable`.
 3. `Profile.CheckProfileCanJoinBrigade` должен вернуть `allowed=true`.
 4. Из ответа берутся canonical `user_id/work_profile_id`.
 5. Profile отдаёт effective skills.
 6. Skills преобразуются в локальную `brigade_member_skills` projection.
 7. Проверяется, что user ещё не имеет другой активной membership.
-8. Repository транзакционно создаёт membership/history/projection rows.
+8. Repository транзакционно создаёт membership/история/projection rows.
 
 Инвариант: один user не должен одновременно состоять в двух активных Brigade.
 
@@ -655,35 +501,80 @@ Inbox/dedup tables позволяют повторно получить Kafka me
 - zone Department совпадает с Brigade Department;
 - Dispatch повторно валидирует Brigade перед `BUSY`.
 
-## 12. Сценарии отказов
+## 8. Авторизация
+
+Основные mutations — admin/dispatcher; dispatcher ограничен ActorDepartmentID. Worker может читать собственную активную Brigade/состав/расписание. Skill catalog mutate — admin.
+
+Gateway-auth не заменяет доменные проверки: владелецship, Department/Brigade область доступа и текущее состояние проверяются там, где сервис владеет моделью.
+
+## 9. Транзакционные границы
+
+Membership/status/skills/zones/история/outbox — локальные transactions. Profile/Department checks до commit.
+
+ACID заканчивается на локальном хранилище сервиса. gRPC/Kafka/S3/SMTP вызовы не являются частью PostgreSQL transaction.
+
+## 10. Конкурентный доступ
+
+Unique active membership + DB constraints. Dispatch повторно делает capability check перед Reserve, потому что Preview может устареть.
+
+## 11. Идемпотентность
+
+Write-команды используют idempotency; Profile/Routing/Ticket consumers — inbox dedup.
+
+## 12. Kafka
+
+**Публикует:** `brigades.events.v1`.
+
+**Получает:** `profiles.events.v1`, `routing.events.v1`, `tickets.events.v1`, обновляет inbox/projections.
+
+## 13. Фоновые обработчики
+
+Outbox relay + три Kafka consumer paths для проекций.
+
+## 14. Внешние зависимости
+
+PostgreSQL/PostGIS; Department Service; Profile Service; Kafka.
+
+## 15. Работа при отказах
 
 - Department/Profile unavailable на write validation: fail closed для создания несогласованной entity.
 - Kafka duplicate: inbox/event ID prevents double проекция update.
 - Kafka out-of-order: route проекция использует `revision/source_updated_at`.
 - Stale profile grant: `valid_until`, `active`, `work_profile_active` должны исключать capability.
-- Race двух Dispatch operations: database/Dispatch reservation + brigade state transition должны предотвращать double assignment.
+- Race двух Dispatch operations: database/Dispatch reservation + brigade переход состояния должны предотвращать double assignment.
 - Archived brigade не должна возвращаться в candidate selection.
 
-## 13. Связанные разделы
+## 16. Инварианты
 
-- [Profile](profile.md)
-- [Department](department.md)
-- [Dispatch](dispatch.md)
-- [Ticket](ticket.md)
-- [Routing](routing.md)
-- [Kafka architecture](../architecture/kafka-event-architecture.md)
+- один user максимум в одной активной Brigade;
+- AVAILABLE требует readiness;
+- zone Department совпадает с Brigade Department;
+- capability перепроверяется перед reservation.
 
+## 17. Особые случаи
 
----
+Worker read-own-Brigade разрешён отдельно от admin/dispatcher path. Удаление последнего активного member защищено. Profile skills остаются authoritative в Profile.
 
-## Исходники диаграмм
+## 18. Sequence diagrams
 
-Эти же диаграммы сохранены отдельно в `.eraserdiagram`, чтобы их можно было редактировать как diagram-as-code:
+Eraser DSL не встраивается в Markdown fenced-code, потому что Git Sync показывает такой блок как обычный код. Используются отдельные `.eraserdiagram`:
 
-- [`brigade-erd.eraserdiagram`](../diagrams/brigade-erd.eraserdiagram)
+- [`brigade-business-logic.eraserdiagram`](../diagrams/brigade-business-logic.eraserdiagram)
 - [`brigade-sequence-2.eraserdiagram`](../diagrams/brigade-sequence-2.eraserdiagram)
 - [`brigade-sequence.eraserdiagram`](../diagrams/brigade-sequence.eraserdiagram)
 
-## Дополнительная схема бизнес-логики
+## 19. ERD
 
-- [`brigade-business-logic.eraserdiagram`](../diagrams/brigade-business-logic.eraserdiagram) — основная схема бизнес-процесса.
+- [`brigade-erd.eraserdiagram`](../diagrams/brigade-erd.eraserdiagram) — редактируемая ERD.
+
+Полный список таблиц, полей, ограничений и индексов остаётся в разделе 5.
+
+## 20. Известные ограничения реализации
+
+- Readiness зависит от быстро меняющихся данных.
+- Нет distributed transaction с Profile/Department.
+- Skill projection eventual-consistent.
+
+---
+
+[К индексу сервисов](README.md) · [Индекс бизнес-логики](../reference/business-logic-index.md) · [Владение данными](../reference/data-владелецship.md)

@@ -1,9 +1,25 @@
-# File Service — Подробное устройство
+# File Service — подробная документация
 
-> **Источник истины:** `test` @ `b944502fd1fd72ad91ab7a8f06851d90e7a5c19e`. Страница сверена с текущими моделями, сервисной логикой, репозиториями данных, миграциями и фактической конфигурацией зависимостей при запуске.
+> **Источник истины:** `automatic_system`, ветка `test`, commit `b944502fd1fd72ad91ab7a8f06851d90e7a5c19e`. Страница построена по текущим models, service/repository, handlers, workers/consumers и migrations.
 
+## 1. Назначение сервиса
 
-## Структура исходного кода
+File Service — единственный владелец **file metadata и object-Хранилище жизненный цикл**. Он специально отделяет metadata plane от binary data plane.
+
+```text
+gRPC/REST path        carries metadata only
+Object storage path  carries actual bytes
+```
+
+Это важно для больших файлов: API Gateway и Go gRPC services не становятся bandwidth proxy.
+
+## 2. Границы ответственности
+
+**Владеет:** File metadata, status, object key, resource link.
+
+**Не владеет:** bytes (MinIO/S3) и доменным resource.
+
+## 3. Внутреннее устройство
 
 Основные файлы, определяющие реализацию этого доменного контекста:
 
@@ -19,77 +35,39 @@ File_Service/
 
 Если старый README расходится с реализацией, приоритет имеют `models`, `src/core/service`, фактическое подключение зависимостей при запуске в `src/cmd/server` и `scheme`.
 
-## 1. Назначение и зона ответственности
-
-File Service — единственный владелец **file metadata и object-Хранилище жизненный цикл**. Он специально отделяет metadata plane от binary data plane.
-
 ```text
-gRPC/REST path        carries metadata only
-Object storage path  carries actual bytes
+Handler / transport adapter
+        ↓
+Service / business rules
+        ↓
+Repository / ports
+        ↓
+DB / external systems
 ```
 
-Это важно для больших файлов: API Gateway и Go gRPC services не становятся bandwidth proxy.
+Handler отвечает за транспортные данные и actor metadata, Service — за бизнес-правила и orchestration, Repository — за атомарные операции хранилища.
 
-## 2. Архитектура выполнения
+## 4. Доменные сущности
 
-```text
-Client
-  |
-  | metadata
-  v
-Gateway -> File Service -> PostgreSQL
-  |             |
-  |             +--> MinIO/S3 presign
-  |
-  +------------------------------+
-                                 |
-Client ------------------------> MinIO/S3
-              direct PUT/GET binary
-```
+`models.File` почти повторяет metadata row, но `ObjectKey` имеет JSON `"-"` и не должен уходить наружу. Это правильная Граница безопасности: caller получает stable file ID, а internal S3 naming остаётся implementation detail.
 
-Current local object Хранилище — MinIO. Adapter концептуально S3-compatible.
+`CreateInput` содержит:
+- `OwnerUserID`;
+- `Name`;
+- `ContentType`;
+- `Size`;
+- `Checksum`.
 
-## 3. Доменная машина состояний
+`LinkInput` содержит только domain resource identity.
 
-```text
-PENDING_UPLOAD
-      |
-      | object successfully uploaded + confirmed
-      v
-UPLOADED
-      |
-      | attached to domain resource
-      v
-LINKED
-      |
-      +-----------------> DELETED
+`PresignedFile` объединяет:
+- metadata;
+- temporary URL;
+- URL expiration time.
 
-Any suspicious/invalid object may become QUARANTINED
-```
+## 5. База данных
 
-`resource_type/resource_id` появляются только после Link.
-
-## 4. Модель данных
-
-```entity-relationship-diagram
-notation crows-feet
-typeface clean
-files [icon: file, color: blue] {
-  id uuid pk
-  owner_user_id uuid
-  resource_type varchar
-  resource_id uuid
-  name varchar
-  content_type varchar
-  size bigint
-  checksum varchar
-  object_key varchar unique
-  status varchar
-  created_at timestamptz
-  updated_at timestamptz
-  deleted_at timestamptz
-}
-```
+[Диаграмма вынесена в отдельный `.eraserdiagram`; см. разделы 18–19.]
 
 
 ### `files`
@@ -118,142 +96,38 @@ files [icon: file, color: blue] {
 - `files_resource_idx(resource_type,resource_id,created_at) WHERE status=LINKED` — files конкретного domain resource.
 - `object_key UNIQUE` — один metadata record на S3 object key.
 
+### Почему модель сделана именно так
 
-## 5. Go Доменная модель
+Metadata отделена от binary object, чтобы транзакционная БД не становилась blob storage.
 
-`models.File` почти повторяет metadata row, но `ObjectKey` имеет JSON `"-"` и не должен уходить наружу. Это правильная Граница безопасности: caller получает stable file ID, а internal S3 naming остаётся implementation detail.
+Логические UUID другого сервиса не превращаются в cross-service FK: такая целостность проверяется доменным вызовом, событием или reconciliation.
 
-`CreateInput` содержит:
-- `OwnerUserID`;
-- `Name`;
-- `ContentType`;
-- `Size`;
-- `Checksum`.
+## 6. Машины состояний
 
-`LinkInput` содержит только domain resource identity.
+`PENDING_UPLOAD -> UPLOADED -> LINKED -> DELETED`; invalid object может стать `QUARANTINED`.
 
-`PresignedFile` объединяет:
-- metadata;
-- temporary URL;
-- URL expiration time.
+### Связанные flow-схемы
 
-## 6. Методы сервиса
+- [`file-business-logic.eraserdiagram`](../diagrams/file-business-logic.eraserdiagram)
 
-| Метод | Назначение | Хранилище side effect |
-| --- | --- | --- |
-| `Create` / CreateUpload | Создаёт metadata и presigned upload URL. | PostgreSQL INSERT + S3 presign; bytes ещё не загружены. |
-| `Confirm` | Проверяет, что object реально появился и соответствует ожидаемым ограничениям. | S3 HEAD/stat + status `UPLOADED`. |
-| `Link` | Привязывает uploaded file к domain resource. | `resource_type/resource_id`, status `LINKED`. |
-| `Download` | Авторизует и выдаёт presigned GET. | No binary proxy через gRPC. |
-| `Delete` | логическое удаление metadata и удаление/cleanup объекта согласно adapter policy. | status `DELETED`, object cleanup. |
-| `List` | Список linked files resource-а с владение данными check. | PostgreSQL read. |
+## 7. Полная бизнес-логика
 
+### 7.1. Все операции текущего Service layer
 
-## 7. Процесс загрузки
-
-```sequence-diagram
-typeface clean
-autoNumber on
-Client [icon: user] > Gateway [icon: gateway]: Create upload metadata
-Gateway > FileService [icon: server]: CreateUpload(name,type,size,checksum)
-FileService > FileService: validate MIME/size/owner
-FileService > PostgreSQL [icon: postgresql]: INSERT file(PENDING_UPLOAD)
-FileService > MinIO [icon: minio]: create presigned PUT URL
-FileService > Gateway: file + upload URL + expiry
-Gateway > Client: presigned URL
-Client > MinIO: PUT binary directly
-Client > Gateway: ConfirmUpload(file_id)
-Gateway > FileService: Confirm
-FileService > MinIO: HEAD/stat object
-FileService > FileService: verify size/content metadata
-FileService > PostgreSQL: status -> UPLOADED
-FileService > Gateway: confirmed file
-```
-
-
-Критично, что запись `PENDING_UPLOAD` создаётся **до** actual PUT. Это позволяет:
-- ограничивать разрешённый размер/type;
-- иметь server-generated object key;
-- cleanup abandoned uploads;
-- не доверять произвольному client path.
-
-## 8. Процесс скачивания
-
-```sequence-diagram
-typeface clean
-autoNumber on
-Client > Gateway: Request download URL
-Gateway > FileService: GetDownloadURL(file_id, actor)
-FileService > PostgreSQL [icon: postgresql]: load metadata
-FileService > FileService: owner/privileged/resource authorization
-FileService > MinIO [icon: minio]: presign GET object_key
-FileService > Gateway: temporary URL
-Gateway > Client: URL + expiry
-Client > MinIO: GET object directly
-```
-
-
-Presigned URL имеет короткий TTL. После его выдачи bytes идут напрямую из object Хранилище, поэтому File Service не держит stream connection на весь download.
-
-## 9. Валидация и ограничения
-
-README фиксирует максимальный размер:
-
-```text
-25 MiB
-```
-
-Допустимые content types включают:
-- JPEG;
-- PNG;
-- WebP;
-- PDF;
-- CSV;
-- XLSX.
-
-Такая allow-list значительно безопаснее «принимаем любой MIME».
-
-## 10. Семантика привязки файлов
-
-`resource_type/resource_id` — logical cross-service reference. File Service не делает FK к Ticket/Profile/Report DB.
-
-Типовые resource types:
-- ticket report attachment;
-- user profile avatar;
-- work-profile certification;
-- generated report.
-
-доменный сервис сам отвечает за то, имеет ли actor право связать file с resource.
-
-## 11. Использование Kafka
-
-Current File README прямо говорит:
-
-```text
-File Service does not use Kafka or outbox
-```
-
-Поэтому `files.events.v1`, встречающийся в Notification integration configuration, не должен трактоваться как текущий active File производитель.
-
-Если позже потребуется asynchronous file-scanning/virus-check workflow, event model надо добавить явно, а не предполагать по имени topic.
-
-## 12. Требования безопасности
-
-- Не выдавать `object_key` client-у.
-- Presigned URLs должны иметь короткий TTL.
-- Проверять authorization на Download/List/Delete.
-- MIME из client request нельзя считать единственным источником истины.
-- Checksum помогает detect corrupted/wrong object.
-- `QUARANTINED` можно использовать для anti-malware pipeline.
-- S3 учётные данные доступны только service/platform, не browser.
-
-## Полная бизнес-логика и инварианты
+| Операция | Назначение | Проверки | Изменения / эффекты |
+|---|---|---|---|
+| `Create` | Создание сущности/факта | validation, auth, uniqueness/текущее состояние | локальная запись; история/outbox/derived effects где предусмотрено |
+| `Confirm` | Доменная операция | validation + authorization | изменение/чтение по service logic |
+| `Link` | Изменение состояния | текущая сущность + auth + доменные проверки | UPDATE/история/outbox/derived effects |
+| `Download` | Выдать доступ к файлу | владелецship/status | presigned URL |
+| `Delete` | Удаление/деактивация | auth + protective invariants | локальное удаление/изменение состояния + cleanup/event |
+| `List` | Чтение/выборка | ID/filter + access область доступа | только чтение |
 
 File Service разделяет metadata и binary object. Backend выдаёт presigned URL, а bytes идут напрямую между клиентом и MinIO/S3.
 
 ### `Create`
 
-Input обязан содержать owner, имя, положительный size, `size <= 25 MiB` и разрешённый content type.
+Input обязан содержать владелец, имя, положительный size, `size <= 25 MiB` и разрешённый content type.
 
 1. Генерируется временный object key.
 2. Metadata создаётся в PostgreSQL.
@@ -265,34 +139,18 @@ DB row на этой стадии ещё не доказывает, что objec
 ### `Confirm`
 
 1. Загружается File metadata.
-2. Actor должен быть owner или privileged.
+2. Actor должен быть владелец или привилегированный.
 3. File Service делает HEAD/stat объекта.
 4. Сравниваются фактические size/content-type с заявленными.
 5. При mismatch File quarantine-ится.
 6. При совпадении File подтверждается.
 
-```sequence-diagram
-typeface clean
-autoNumber on
-Client [icon: user] > File [icon: file]: Create(metadata)
-File > PostgreSQL [icon: postgresql]: pending metadata
-File > MinIO [icon: hard-drive]: presigned PUT
-File > Client: upload URL
-Client > MinIO: PUT bytes
-Client > File: Confirm
-File > MinIO: HEAD object
-alt [label: matches] {
-  File > PostgreSQL: CONFIRMED
-}
-else [label: mismatch] {
-  File > PostgreSQL: QUARANTINE
-}
-```
+[Диаграмма вынесена в отдельный `.eraserdiagram`; см. разделы 18–19.]
 
 ### `Link`
 
 - требует `resource_type/resource_id`;
-- проверяет ownership;
+- проверяет владелецship;
 - формирует нормализованный target key;
 - если key отличается, сначала делает object move;
 - затем сохраняет link в PostgreSQL.
@@ -301,7 +159,7 @@ else [label: mismatch] {
 
 ### `Download`
 
-Owner/privileged actor получает короткоживущий presigned GET. Bytes не проксируются через gRPC.
+Owner/привилегированный actor получает короткоживущий presigned GET. Bytes не проксируются через gRPC.
 
 ### `Delete`
 
@@ -309,18 +167,50 @@ Owner/privileged actor получает короткоживущий presigned G
 
 ### `List`
 
-Privileged actor получает все найденные records. Для обычного actor сервис проверяет ownership результатов и отклоняет выдачу, если список содержит чужой File.
+Privileged actor получает все найденные records. Для обычного actor сервис проверяет владелецship результатов и отклоняет выдачу, если список содержит чужой File.
 
 ### Ключевые инварианты
 
 - bytes не хранятся в PostgreSQL;
 - фактический upload проверяется после передачи object;
-- owner/privileged контролирует confirm/link/download/delete;
+- владелец/привилегированный контролирует confirm/link/download/delete;
 - `resource_id` — logical reference, не cross-service FK;
 - presigned URL ограничивает прямой доступ по времени;
-- S3 и PostgreSQL не образуют общую транзакцию, поэтому side effects должны быть идемпотентными.
+- S3 и PostgreSQL не образуют общую транзакцию, поэтому побочные эффекты должны быть идемпотентными.
 
-## 13. Сценарии отказов
+## 8. Авторизация
+
+Confirm/Link/Download/Delete/List: владелец либо привилегированный. Create получает владелец из доверенного actor context.
+
+Gateway-auth не заменяет доменные проверки: владелецship, Department/Brigade область доступа и текущее состояние проверяются там, где сервис владеет моделью.
+
+## 9. Транзакционные границы
+
+PostgreSQL и S3 не имеют общей transaction; Link/Delete требуют reconciliation при partial failure.
+
+ACID заканчивается на локальном хранилище сервиса. gRPC/Kafka/S3/SMTP вызовы не являются частью PostgreSQL transaction.
+
+## 10. Конкурентный доступ
+
+State/владелецship checks помогают, но S3/DB race остаётся; operations должны быть repeat-safe.
+
+## 11. Идемпотентность
+
+Отдельной Kafka/idempotency table нет; repeat semantics основаны на File state/object existence.
+
+## 12. Kafka
+
+Текущий File Service не имеет active producer/outbox. `files.events.v1` в config не означает фактическую публикацию.
+
+## 13. Фоновые обработчики
+
+Специализированных workers нет; orphan cleanup/reconciliation — operational task.
+
+## 14. Внешние зависимости
+
+PostgreSQL; MinIO/S3.
+
+## 15. Работа при отказах
 
 **Metadata создана, PUT не состоялся**  
 Остаётся `PENDING_UPLOAD`; нужен periodic cleanup по age.
@@ -334,24 +224,37 @@ Object существует, metadata всё ещё pending; reconciliation мо
 **MinIO unavailable**  
 Metadata read может работать, но presign/upload/download path unavailable.
 
-## 14. Related
+## 16. Инварианты
 
-- [Report Service](report.md)
-- [Profile Service](profile.md)
-- [Ticket Service](ticket.md)
-- [MinIO и объектное хранилище](../data-platform/minio.md)
+- bytes не в PostgreSQL;
+- Confirm сверяет object metadata;
+- владелец/привилегированный управляет file;
+- presigned URL ограничен по времени.
 
+## 17. Особые случаи
 
----
+Download не проксирует bytes. List ordinary user отклоняется, если reисточник содержит чужой File.
 
-## Исходники диаграмм
+## 18. Sequence diagrams
 
-Эти же диаграммы сохранены отдельно в `.eraserdiagram`, чтобы их можно было редактировать как diagram-as-code:
+Eraser DSL не встраивается в Markdown fenced-code, потому что Git Sync показывает такой блок как обычный код. Используются отдельные `.eraserdiagram`:
 
-- [`file-erd.eraserdiagram`](../diagrams/file-erd.eraserdiagram)
+- [`file-business-logic.eraserdiagram`](../diagrams/file-business-logic.eraserdiagram)
 - [`file-sequence-2.eraserdiagram`](../diagrams/file-sequence-2.eraserdiagram)
 - [`file-sequence.eraserdiagram`](../diagrams/file-sequence.eraserdiagram)
 
-## Дополнительная схема бизнес-логики
+## 19. ERD
 
-- [`file-business-logic.eraserdiagram`](../diagrams/file-business-logic.eraserdiagram) — основная схема бизнес-процесса.
+- [`file-erd.eraserdiagram`](../diagrams/file-erd.eraserdiagram) — редактируемая ERD.
+
+Полный список таблиц, полей, ограничений и индексов остаётся в разделе 5.
+
+## 20. Известные ограничения реализации
+
+- S3 move/delete не атомарны с DB.
+- Нет Kafka lifecycle events.
+- Нужен orphan reconciliation.
+
+---
+
+[К индексу сервисов](README.md) · [Индекс бизнес-логики](../reference/business-logic-index.md) · [Владение данными](../reference/data-владелецship.md)

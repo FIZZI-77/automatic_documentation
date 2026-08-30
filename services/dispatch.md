@@ -1,9 +1,35 @@
-# Dispatch Service — Подробное устройство
+# Dispatch Service — подробная документация
 
-> **Источник истины:** `test` @ `b944502fd1fd72ad91ab7a8f06851d90e7a5c19e`. Страница сверена с текущими моделями, сервисной логикой, репозиториями данных, миграциями и фактической конфигурацией зависимостей при запуске.
+> **Источник истины:** `automatic_system`, ветка `test`, commit `b944502fd1fd72ad91ab7a8f06851d90e7a5c19e`. Страница построена по текущим models, service/repository, handlers, workers/consumers и migrations.
 
+## 1. Назначение сервиса
 
-## Структура исходного кода
+Dispatch Service — **process manager/orchestrator**. Его задача — безопасно согласовать четыре независимых доменные контексты и получить один business outcome: назначенная на ticket brigade с route.
+
+Он не владеет:
+- ticket жизненный цикл;
+- brigade aggregate;
+- текущий coordinates;
+- route calculation.
+
+Он владеет только состоянием самого dispatch process.
+
+Синхронные зависимости:
+
+```text
+Dispatch -> Ticket
+Dispatch -> Brigade
+Dispatch -> Location
+Dispatch -> Routing
+```
+
+## 2. Границы ответственности
+
+**Владеет:** только `dispatch_operations` и orchestration state.
+
+**Не владеет:** Ticket, Brigade, Location, Route; изменяет их только через API владельцев.
+
+## 3. Внутреннее устройство
 
 Основные файлы, определяющие реализацию этого доменного контекста:
 
@@ -19,85 +45,25 @@ Dispatch_Service/
 
 Если старый README расходится с реализацией, приоритет имеют `models`, `src/core/service`, фактическое подключение зависимостей при запуске в `src/cmd/server` и `scheme`.
 
-## 1. Назначение и зона ответственности
-
-Dispatch Service — **process manager/orchestrator**. Его задача — безопасно согласовать четыре независимых доменные контексты и получить один business outcome: назначенная на ticket brigade с route.
-
-Он не владеет:
-- ticket жизненный цикл;
-- brigade aggregate;
-- current coordinates;
-- route calculation.
-
-Он владеет только состоянием самого dispatch process.
-
-Синхронные зависимости:
-
 ```text
-Dispatch -> Ticket
-Dispatch -> Brigade
-Dispatch -> Location
-Dispatch -> Routing
+Handler / transport adapter
+        ↓
+Service / business rules
+        ↓
+Repository / ports
+        ↓
+DB / external systems
 ```
 
-## 2. Зачем нужен отдельный Dispatch Service
+Handler отвечает за транспортные данные и actor metadata, Service — за бизнес-правила и orchestration, Repository — за атомарные операции хранилища.
 
-Без отдельного orchestrator логика assignment была бы размазана между Ticket, Brigade и Gateway:
+## 4. Доменные сущности
 
-```text
-Gateway chooses brigade?
-Ticket calls Routing?
-Brigade changes Ticket?
-```
+Доменные структуры и DTO определены в `models/`; persistence-представление подробно разобрано в разделе 5.
 
-Текущая архитектура вместо этого создаёт explicit process state и Компенсация logic.
+## 5. База данных
 
-## 3. машиной состояний
-
-```flow-chart
-typeface clean
-Pending [label: PENDING, color: blue]
-Reserved [label: RESERVED, color: purple]
-Confirming [label: CONFIRMING, color: orange]
-Assigned [label: ASSIGNED, color: green]
-Failed [label: FAILED, color: red]
-Cancelled [label: CANCELLED, color: gray]
-Expired [label: EXPIRED, color: gray]
-Pending > Reserved: reserve brigade
-Reserved > Confirming: begin confirm
-Confirming > Assigned: ticket assigned
-Pending > Cancelled
-Reserved > Cancelled
-Pending > Expired: TTL
-Reserved > Expired: TTL/recovery
-Pending > Failed
-Reserved > Failed
-Confirming > Failed: compensation
-```
-
-
-`version` используется как optimistic concurrency control. `ConfirmInput`/`CancelInput` требуют `ExpectedVersion`, поэтому два параллельных caller-а не должны одновременно завершить одну reservation.
-
-## 4. Модель данных
-
-```entity-relationship-diagram
-notation crows-feet
-typeface clean
-dispatch_operations [icon: git-branch, color: blue] {
-  id uuid pk
-  ticket_id uuid
-  brigade_id uuid
-  route_id uuid
-  mode varchar
-  status varchar
-  version int
-  requested_by uuid
-  failure_reason text
-  expires_at timestamptz
-  created_at timestamptz
-  updated_at timestamptz
-}
-```
+[Диаграмма вынесена в отдельный `.eraserdiagram`; см. разделы 18–19.]
 
 
 ### `dispatch_operations`
@@ -114,7 +80,7 @@ dispatch_operations [icon: git-branch, color: blue] {
 | `status` | `VARCHAR(32)` | CHECK | `PENDING\|RESERVED\|CONFIRMING\|ASSIGNED\|FAILED\|CANCELLED\|EXPIRED`. |
 | `version` | `INT` | default 1, >0 | Optimistic concurrency token; caller передаёт `ExpectedVersion`. |
 | `requested_by` | `UUID` | NOT NULL | Dispatcher/actor user. |
-| `failure_reason` | `TEXT` | NULL | Причина terminal FAILED. |
+| `failure_reason` | `TEXT` | NULL | Причина конечные FAILED. |
 | `expires_at` | `TIMESTAMPTZ` | NOT NULL | TTL reservation/operation. |
 | `created_at` | `TIMESTAMPTZ` | default now() | Время создания записи; используется для аудита, сортировки и политик хранения и типовых запросов. |
 | `updated_at` | `TIMESTAMPTZ` | default now() | Время последнего изменения записи. |
@@ -125,132 +91,34 @@ dispatch_operations [icon: git-branch, color: blue] {
 - Partial UNIQUE `brigade_id WHERE status IN(RESERVED,CONFIRMING)` — одна active reservation на brigade.
 - `(status,expires_at)` — expiry/recovery scanner.
 
+### Почему модель сделана именно так
 
-## 5. Методы сервиса
+Одна operation table хранит только orchestration snapshot, version, TTL и foreign logical IDs; authoritative чужие сущности не дублируются.
 
-| Метод | Назначение | Внешние вызовы |
-| --- | --- | --- |
-| `Preview` | Формирует ranked candidates без reservation. | Ticket → Brigade → Location → Routing. |
-| `Reserve` | Резервирует выбранную brigade на TTL. | Ticket validation, Brigade capability + status BUSY, DB operation. |
-| `AutoDispatch` | Preview + перебор reachable candidates + Reserve + Confirm. | Все четыре downstream services. |
-| `Confirm` | Создаёт route и фиксирует Ticket assignment. | Ticket, Location, Routing, PostgreSQL; Компенсация Brigade/Routing. |
-| `Get` | Получает одну dispatch operation. | PostgreSQL. |
-| `List` | Фильтрует operations. | PostgreSQL. |
-| `Cancel` | Отменяет PENDING/RESERVED operation и освобождает brigade. | PostgreSQL + Brigade. |
+Логические UUID другого сервиса не превращаются в cross-service FK: такая целостность проверяется доменным вызовом, событием или reconciliation.
 
+## 6. Машины состояний
 
-## 6. Процесс Preview
+`PENDING -> RESERVED -> CONFIRMING -> ASSIGNED`; конечные: `FAILED`, `CANCELLED`, `EXPIRED`. Confirm/Cancel требуют `ExpectedVersion`.
 
-```sequence-diagram
-typeface clean
-autoNumber on
-Client [icon: user] > Gateway [icon: gateway]: POST /dispatch/preview
-Gateway > Dispatch [icon: server]: Preview(ticket_id, skills, limit)
-Dispatch > Ticket [icon: ticket]: GetTicket
-Ticket > Dispatch: NEW ticket + destination
-Dispatch > Brigade [icon: users]: GetAvailableBrigades(department,skills,point)
-Brigade > Dispatch: candidate brigade IDs
-Dispatch > Location [icon: map-pin]: GetCurrentLocations(candidate IDs)
-Location > Dispatch: fresh positions
-Dispatch > Routing [icon: route]: RankCandidates(destination, positions)
-Routing > Dispatch: ranked ETA/distance
-Dispatch > Gateway: candidates
-Gateway > Client: preview
-```
+### Связанные flow-схемы
 
+- [`dispatch-business-logic.eraserdiagram`](../diagrams/dispatch-business-logic.eraserdiagram)
+- [`dispatch-flow.eraserdiagram`](../diagrams/dispatch-flow.eraserdiagram)
 
-Preview сознательно не меняет state других сервисов. Это read/compute phase:
-1. ticket должен быть NEW;
-2. Brigade отдаёт eligible candidates;
-3. Location фильтрует candidates без fresh телеметрия;
-4. Routing считает дорожный ETA;
-5. Dispatch возвращает ranked result.
+## 7. Полная бизнес-логика
 
-## 7. Резервирование
+### 7.1. Все операции текущего Service layer
 
-Manual Reserve:
-1. создаёт `dispatch_operations`;
-2. повторно проверяет Ticket;
-3. вызывает `CheckBrigadeCanHandleTicket`;
-4. переводит Brigade в BUSY;
-5. атомарно ставит operation в RESERVED.
-
-TTL ограничен кодом:
-
-```text
-minimum 15 seconds
-maximum 15 minutes
-```
-
-Это защищает от вечной reservation при исчезнувшем dispatcher client.
-
-## 8. Confirm и компенсирующие действия
-
-```sequence-diagram
-typeface clean
-autoNumber on
-Client > Gateway: Confirm reservation
-Gateway > Dispatch: Confirm(operation_id, expected_version)
-Dispatch > PostgreSQL [icon: postgresql]: Load operation
-Dispatch > Ticket: GetTicket and require NEW
-Dispatch > Location: GetCurrentLocation(brigade)
-Dispatch > Routing: CreateRoute
-Routing > Dispatch: route_id
-Dispatch > PostgreSQL: BeginConfirm(version CAS)
-Dispatch > Ticket: AssignBrigade
-alt [label: assignment succeeds] {
-  Ticket > Dispatch: ASSIGNED ticket
-  Dispatch > PostgreSQL: FinishConfirm -> ASSIGNED
-  Dispatch > Gateway: operation
-}
-else [label: any downstream step fails] {
-  Dispatch > Routing: cancel route if created
-  Dispatch > Brigade: SetBrigadeStatus(AVAILABLE)
-  Dispatch > PostgreSQL: SetFailed(reason)
-  Dispatch > Gateway: error
-}
-```
-
-
-Это **orchestration saga-like flow без distributed transaction**.
-
-Поскольку PostgreSQL databases разных сервисов нельзя объединить в одну ACID transaction, Dispatch выполняет compensating actions:
-- отменяет уже созданный route;
-- возвращает brigade в AVAILABLE;
-- фиксирует failure reason.
-
-## 9. Автоматическое назначение
-
-Auto mode:
-1. вызывает Preview;
-2. проходит candidates по rank;
-3. игнорирует unreachable;
-4. пытается reserve;
-5. при конфликте пробует следующую brigade;
-6. первую успешную reservation сразу Confirm;
-7. если candidates закончились — operation FAILED.
-
-Это корректная стратегия при racing dispatchers: candidate, который был available на Preview, может стать busy до Reserve.
-
-## 10. Ограничения БД и логика сервиса
-
-Сервисная проверка alone недостаточна из-за races. Поэтому DB содержит:
-- one-open-operation-per-ticket;
-- one-reserved-operation-per-brigade.
-
-Эти partial unique indexes являются последним concurrency guard.
-
-## 11. Использование Kafka
-
-Текущий `Dispatch_Service/src/cmd/server/main.go` не подключает Производитель событий Kafka/outbox.
-
-При этом `dispatch.events.v1` упоминается в integration config Notification Service. Поэтому:
-- topic contract существует;
-- active производитель в текущем runtime не подтверждён.
-
-Документация/диаграммы не должны показывать Dispatch как гарантированного Производитель событий Kafka до появления wiring.
-
-## Полная бизнес-логика и инварианты
+| Операция | Назначение | Проверки | Изменения / эффекты |
+|---|---|---|---|
+| `Preview` | Ranking без побочные эффекты | Ticket NEW, candidates, fresh locations | read downstream only |
+| `Reserve` | Резерв Brigade | TTL, Ticket NEW, capability | Brigade BUSY + RESERVED |
+| `AutoDispatch` | Автовыбор кандидата | reachable list | первая успешная Reserve+Confirm |
+| `Confirm` | Финальное assignment | RESERVED + ExpectedVersion | Route + Ticket.Assign + ASSIGNED/compensation |
+| `Get` | Чтение/выборка | ID/filter + access область доступа | только чтение |
+| `List` | Чтение/выборка | ID/filter + access область доступа | только чтение |
+| `Cancel` | Доменный transition | текущее состояние + auth | status/история/outbox/побочные эффекты |
 
 Dispatch Service реализует координационную saga без распределённой транзакции. Он не изменяет чужие таблицы напрямую: Ticket, Brigade, Location и Routing остаются владельцами своих данных.
 
@@ -262,7 +130,7 @@ Dispatch Service реализует координационную saga без �
 4. `Brigade.GetAvailableBrigades` возвращает первичный набор.
 5. При отсутствии Brigade возвращается пустой список, а не системная ошибка.
 6. `Location.GetCurrentLocations(... AllowStale=false)` получает только свежие позиции.
-7. Brigade без current position не передаётся в ranking.
+7. Brigade без текущий position не передаётся в ranking.
 8. `Routing.RankCandidates` получает destination + candidate positions.
 9. Возвращаются rank, ETA, distance, reachable и координаты.
 
@@ -303,34 +171,14 @@ Precondition:
 
 Затем:
 1. Ticket снова обязан быть `NEW`.
-2. Получается свежая current location Brigade.
+2. Получается свежая текущий location Brigade.
 3. Routing создаёт persisted Route.
 4. Route ID валидируется.
 5. `BeginConfirm` выполняет CAS-переход с текущей version.
 6. Ticket получает `AssignBrigade`.
 7. При успехе `FinishConfirm` переводит Dispatch operation в `ASSIGNED`.
 
-```sequence-diagram
-typeface clean
-autoNumber on
-Dispatcher [icon: user] > Dispatch [icon: git-branch]: Confirm(id, expected_version)
-Dispatch > PostgreSQL [icon: postgresql]: load RESERVED operation
-Dispatch > Ticket [icon: ticket]: require NEW
-Dispatch > Location [icon: map-pin]: current brigade position
-Dispatch > Routing [icon: route]: CreateRoute
-Routing > Dispatch: route_id
-Dispatch > PostgreSQL: BeginConfirm(version CAS)
-Dispatch > Ticket: AssignBrigade
-alt [label: success] {
-  Ticket > Dispatch: ASSIGNED
-  Dispatch > PostgreSQL: FinishConfirm
-}
-else [label: failure] {
-  Dispatch > Routing: CANCEL route if created
-  Dispatch > Brigade [icon: users]: AVAILABLE
-  Dispatch > PostgreSQL: FAILED(reason)
-}
-```
+[Диаграмма вынесена в отдельный `.eraserdiagram`; см. разделы 18–19.]
 
 ### Компенсация
 
@@ -339,25 +187,57 @@ else [label: failure] {
 - Brigade освобождается в `AVAILABLE`;
 - operation получает `FAILED + failure_reason`.
 
-`failAndRelease` сначала пытается записать terminal state. Ошибка этого transition не игнорируется, иначе saga потеряет собственное состояние.
+`failAndRelease` сначала пытается записать конечные state. Ошибка этого transition не игнорируется, иначе saga потеряет собственное состояние.
 
 ### `Cancel`
 
-Cancel разрешён только для `PENDING/RESERVED`, и `ExpectedVersion` должен совпасть. После terminal update зарезервированная Brigade освобождается. `CONFIRMING` не отменяется обычным Cancel: после начала confirm применяется finish/compensation path.
+Cancel разрешён только для `PENDING/RESERVED`, и `ExpectedVersion` должен совпасть. После конечные update зарезервированная Brigade освобождается. `CONFIRMING` не отменяется обычным Cancel: после начала confirm применяется finish/compensation path.
 
 ### Инварианты БД
 
 - одна открытая dispatch operation на Ticket;
 - одна активная reservation на Brigade;
 - optimistic `version` защищает Confirm/Cancel;
-- terminal operation не возвращается в рабочий state;
+- конечные operation не возвращается в рабочий state;
 - `expires_at` позволяет recovery scanner-у находить зависшие операции.
 
 ### Неоднозначность сетевых timeout
 
 Timeout не гарантирует, что downstream write не произошёл. Поэтому повтор должен опираться на idempotency/request metadata и фактическое текущее состояние доменов, а unique/CAS constraints остаются последней защитой от двойного назначения.
 
-## 12. Сценарии отказов
+## 8. Авторизация
+
+Handler разрешает business operations только `admin` или `dispatcher`. Service отдельно проверяет Ticket/Brigade/текущий version.
+
+Gateway-auth не заменяет доменные проверки: владелецship, Department/Brigade область доступа и текущее состояние проверяются там, где сервис владеет моделью.
+
+## 9. Транзакционные границы
+
+Каждый operation CAS — локальная DB transaction; Brigade/Routing/Ticket образуют saga без общей ACID transaction.
+
+ACID заканчивается на локальном хранилище сервиса. gRPC/Kafka/S3/SMTP вызовы не являются частью PostgreSQL transaction.
+
+## 10. Конкурентный доступ
+
+Optimistic `version` + unique/open reservation constraints не дают двум callers одновременно подтвердить assignment.
+
+## 11. Идемпотентность
+
+Operation ID/version + downstream idempotency metadata. Повтор должен сверяться с текущее состояние.
+
+## 12. Kafka
+
+Configured `dispatch.events.v1` существует, но текущего producer/outbox wiring нет. Основной workflow synchronous gRPC.
+
+## 13. Фоновые обработчики
+
+Основной workflow synchronous; `expires_at` поддерживает recovery/expiry semantics.
+
+## 14. Внешние зависимости
+
+PostgreSQL; Ticket; Brigade; Location; Routing.
+
+## 15. Работа при отказах
 
 **Brigade became busy between Preview and Reserve**  
 Нормальный conflict → попробовать следующую candidate.
@@ -374,26 +254,38 @@ Fail + освободить бригаду.
 **Client повторные попытки Confirm**  
 Expected version/transition guards должны сделать operation idempotent/conflict-safe.
 
-## 13. Связанные разделы
+## 16. Инварианты
 
-- [Ticket](ticket.md)
-- [Brigade](brigade.md)
-- [Location](location.md)
-- [Routing](routing.md)
-- [Согласованность данных и обработка отказов](../operations/consistency-failure-handling.md)
+- одна reservation не подтверждается дважды;
+- Confirm только из RESERVED и correct version;
+- failure после побочный эффект вызывает compensation;
+- Dispatch не пишет чужие БД.
 
+## 17. Особые случаи
 
----
+Preview не имеет побочные эффекты и быстро устаревает; Reserve всегда повторяет capability check; Confirm компенсирует созданный Route и BUSY Brigade при ошибке.
 
-## Исходники диаграмм
+## 18. Sequence diagrams
 
-Эти же диаграммы сохранены отдельно в `.eraserdiagram`, чтобы их можно было редактировать как diagram-as-code:
+Eraser DSL не встраивается в Markdown fenced-code, потому что Git Sync показывает такой блок как обычный код. Используются отдельные `.eraserdiagram`:
 
-- [`dispatch-erd.eraserdiagram`](../diagrams/dispatch-erd.eraserdiagram)
+- [`dispatch-business-logic.eraserdiagram`](../diagrams/dispatch-business-logic.eraserdiagram)
 - [`dispatch-flow.eraserdiagram`](../diagrams/dispatch-flow.eraserdiagram)
 - [`dispatch-sequence-2.eraserdiagram`](../diagrams/dispatch-sequence-2.eraserdiagram)
 - [`dispatch-sequence.eraserdiagram`](../diagrams/dispatch-sequence.eraserdiagram)
 
-## Дополнительная схема бизнес-логики
+## 19. ERD
 
-- [`dispatch-business-logic.eraserdiagram`](../diagrams/dispatch-business-logic.eraserdiagram) — основная схема бизнес-процесса.
+- [`dispatch-erd.eraserdiagram`](../diagrams/dispatch-erd.eraserdiagram) — редактируемая ERD.
+
+Полный список таблиц, полей, ограничений и индексов остаётся в разделе 5.
+
+## 20. Известные ограничения реализации
+
+- Нет active dispatch Kafka producer.
+- Saga зависит от compensation/idempotency.
+- Recovery stuck/expired operations нужно operationally тестировать.
+
+---
+
+[К индексу сервисов](README.md) · [Индекс бизнес-логики](../reference/business-logic-index.md) · [Владение данными](../reference/data-владелецship.md)

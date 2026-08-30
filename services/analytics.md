@@ -1,9 +1,33 @@
-# Analytics Service — Подробное устройство
+# Analytics Service — подробная документация
 
-> **Источник истины:** `test` @ `b944502fd1fd72ad91ab7a8f06851d90e7a5c19e`. Страница сверена с текущими моделями, сервисной логикой, репозиториями данных, миграциями и фактической конфигурацией зависимостей при запуске.
+> **Источник истины:** `automatic_system`, ветка `test`, commit `b944502fd1fd72ad91ab7a8f06851d90e7a5c19e`. Страница построена по текущим models, service/repository, handlers, workers/consumers и migrations.
 
+## 1. Назначение сервиса
 
-## Структура исходного кода
+Analytics Service — **событийная аналитическая модель для чтения**, не источник истины для операционных записей.
+
+```text
+Transactional services
+      |
+      v
+    Kafka
+      |
+      v
+ Analytics
+      |
+      v
+ ClickHouse
+```
+
+Он нужен, чтобы панели мониторинга и отчёты не выполняли тяжёлые агрегационные запросы по production-базы PostgreSQL каждого доменного контекста.
+
+## 2. Границы ответственности
+
+**Владеет:** ClickHouse `domain_events` и аналитическими query semantics.
+
+**Не владеет:** операционное состояние Ticket/SLA/Asset; допускает задержку.
+
+## 3. Внутреннее устройство
 
 Основные файлы, определяющие реализацию этого доменного контекста:
 
@@ -19,61 +43,25 @@ Analytics_Service/
 
 Если старый README расходится с реализацией, приоритет имеют `models`, `src/core/service`, фактическое подключение зависимостей при запуске в `src/cmd/server` и `scheme`.
 
-## 1. Назначение и зона ответственности
-
-Analytics Service — **событийный Аналитическая модель для чтения**, не Источник истины для operational writes.
-
 ```text
-Transactional services
-      |
-      v
-    Kafka
-      |
-      v
- Analytics
-      |
-      v
- ClickHouse
+Handler / transport adapter
+        ↓
+Service / business rules
+        ↓
+Repository / ports
+        ↓
+DB / external systems
 ```
 
-Он нужен, чтобы dashboards/reports не выполняли тяжёлые aggregation queries по production PostgreSQL databases каждого доменный контекст.
+Handler отвечает за транспортные данные и actor metadata, Service — за бизнес-правила и orchestration, Repository — за атомарные операции хранилища.
 
-## 2. Зачем используется ClickHouse
+## 4. Доменные сущности
 
-Workload Analytics:
-- append-heavy event ingestion;
-- scans по time range;
-- GROUP BY dimensions;
-- ratios/averages/time series;
-- large historical window.
+Доменные структуры и DTO определены в `models/`; persistence-представление подробно разобрано в разделе 5.
 
-Это columnar workload, поэтому ClickHouse подходит лучше OLTP PostgreSQL.
+## 5. База данных
 
-## 3. Модель данных
-
-```entity-relationship-diagram
-notation crows-feet
-typeface clean
-domain_events [icon: bar-chart-3, color: blue] {
-  topic LowCardinality_String
-  event_id String
-  event_type LowCardinality_String
-  entity_id String
-  ticket_id String
-  department_id String
-  category_id String
-  brigade_id String
-  user_id String
-  priority LowCardinality_String
-  status LowCardinality_String
-  latitude Nullable_Float64
-  longitude Nullable_Float64
-  payload String
-  occurred_at DateTime64
-  ingested_at DateTime64
-  version UInt64
-}
-```
+[Диаграмма вынесена в отдельный `.eraserdiagram`; см. разделы 18–19.]
 
 
 ### `analytics.domain_events`
@@ -107,167 +95,175 @@ domain_events [icon: bar-chart-3, color: blue] {
 - `ORDER BY (topic,event_id)` — event identity locality.
 - `TTL occurred_at + INTERVAL 5 YEAR DELETE` — built-in retention.
 
+### Почему модель сделана именно так
 
-## 4. Денормализованные измерения
+Широкая columnar fact table намеренно денормализована, чтобы агрегировать без gRPC joins к operational БД.
 
-Поля `ticket_id/department_id/category_id/brigade_id/...` сознательно materialized в fact table.
+Логические UUID другого сервиса не превращаются в cross-service FK: такая целостность проверяется доменным вызовом, событием или reconciliation.
 
-Если бы Analytics на каждый dashboard делал:
+## 6. Машины состояний
+
+Отдельная бизнес-машина состояний отсутствует. ReplacingMergeTree хранит версии `(topic,event_id)` и схлопывает их при merge; запросы используют `FINAL`.
+
+### Связанные flow-схемы
+
+- [`analytics-business-logic.eraserdiagram`](../diagrams/analytics-business-logic.eraserdiagram)
+
+## 7. Полная бизнес-логика
+
+### 7.1. Все операции текущего Service layer
+
+| Операция | Назначение | Проверки | Изменения / эффекты |
+|---|---|---|---|
+| `Consume` | Нормализация Kafka event | event identity/payload | INSERT ClickHouse; offset after success |
+| `Overview` | метрики жизненного цикла Ticket | события Ticket + фильтры | счётчики, доли и средние времена |
+| `SLA` | метрики событий SLA | события SLA | warning/breach/completed и доля нарушений |
+| `Breakdown` | Распределение по измерению | только `ticket.created` | количество и процент |
+| `Daily` | Дневной ряд событий | occurred_at | created/completed/canceled/breaches |
+| `AssetSummary` | Asset event aggregates | события Asset | созданные объекты, инциденты, повторы, ремонты, осмотры и CRITICAL |
+
+### 7.2. Что именно анализируется
+
+Consumer подписан на настроенные доменные topics: auth, tickets, departments, brigades, profiles, locations, routing, dispatch, sla, notifications, reports, assets. Но готовые специализированные аналитические запросы текущего кода реализованы только для **Ticket, SLA и Asset**. Остальные события пока лишь сохраняются в `domain_events`.
+
+### 7.3. `Consume`: как событие превращается в аналитический факт
+
+1. `event_id` берётся из header или payload; резервное значение — `<topic>:<partition>:<offset>`.
+2. `event_type` берётся из header или payload; резервное значение — `unknown`.
+3. Payload сериализуется в JSON.
+4. В отдельные колонки материализуются `ticket_id`, `department_id`, `category_id`, `brigade_id`, `user_id`, `priority`, `status`, `latitude`, `longitude`.
+5. `entity_id` выбирается из `entity_id`, `aggregate_id`, `ticket_id`, `department_id`, `brigade_id`, `id`.
+6. `priority/status` -> uppercase.
+7. Время события: `payload.occurred_at`, иначе временная метка Kafka message. Entity `created_at/updated_at` не используются как время последующего event.
+8. `version = occurred_at.UnixNano()`.
+9. INSERT в `ReplacingMergeTree(version)`.
+10. Kafka offset commit-ится после успешного Store.
+
+### 7.4. `Overview`: аналитика жизненного цикла Ticket
+
+Источник: `tickets.events.v1`. Сначала события группируются по `ticket_id`:
+
 ```text
-ClickHouse event
- -> gRPC Ticket
- -> gRPC Department
- -> gRPC Brigade
-```
-то Аналитическая модель для чтения потерял бы смысл.
-
-Event потребитель поэтому извлекает commonly queried dimensions при ingest.
-
-## 5. Методы сервиса
-
-| Метод | Что считает |
-| --- | --- |
-| `Consume` | Преобразует событие Kafka в ClickHouse fact row. |
-| `Overview` | Created/completed/canceled/active tickets, completion rate, avg response/resolution. |
-| `SLA` | Warnings/breaches/completed и breach rate. |
-| `Breakdown` | Grouped count/percent по выбранному dimension. |
-| `Daily` | Daily created/completed/canceled/SLA breach series. |
-| `AssetSummary` | Asset created/incidents/repeated/repairs/inspections/critical + breakdowns. |
-
-
-## 6. Поток загрузки и запросов
-
-```sequence-diagram
-typeface clean
-autoNumber on
-Kafka [icon: kafka] --> Analytics [icon: bar-chart-3]: domain event
-Analytics > Analytics: normalize dimensions from payload
-Analytics > ClickHouse [icon: clickhouse]: INSERT domain_events(version)
-ClickHouse > Analytics: accepted
-Admin [icon: user] > Gateway [icon: gateway]: analytics query
-Gateway > Analytics: Overview/SLA/Breakdown/Daily
-Analytics > ClickHouse: aggregate SQL with filters
-ClickHouse > Analytics: aggregate rows
-Analytics > Gateway: read model
+created_at   = первое ticket.created
+response_at  = первое ticket.assigned либо status_changed со status ASSIGNED/IN_PROGRESS
+completed_at = первое ticket.completed
+current_status = status самого позднего события (argMax)
 ```
 
+Метрики:
 
-## 7. Повторное проигрывание событий
-
-README прямо указывает, что analytical model можно перестроить через новый Потребитель Kafka group.
-
-Это важное свойство:
-- ClickHouse — derived state;
-- source events находятся в Kafka в пределах retention;
-- новая версия проекция может replay history.
-
-Для полного rebuild beyond Kafka retention понадобится durable archive/raw events policy.
-
-## 8. Семантика ReplacingMergeTree
-
-Sorting key:
 ```text
-(topic,event_id)
+Created   = Ticket с ticket.created
+Completed = Ticket с ticket.completed
+Canceled  = current_status == CANCELED
+Active    = current_status NOT IN (DONE, CANCELED)
+CompletionRate = Completed / все сгруппированные Ticket * 100
+AvgResponseSeconds = AVG(response_at - created_at), если response_at > created_at
+AvgResolutionSeconds = AVG(completed_at - created_at), если completed_at > created_at
 ```
 
-Version:
+То есть response — время **до первого назначения/начала**, resolution — время **до завершения**.
+
+### 7.5. `SLA`: что считается
+
+Источник: `sla.events.v1`.
+
 ```text
-UInt64
+ResponseWarnings   = count(event_type LIKE '%RESPONSE_WARNING%')
+ResponseBreaches   = count(event_type LIKE '%RESPONSE_BREACHED%')
+ResolutionWarnings = count(event_type LIKE '%RESOLUTION_WARNING%')
+ResolutionBreaches = count(event_type LIKE '%RESOLUTION_BREACHED%')
+Completed          = count(event_type LIKE '%COMPLETED%')
 ```
 
-`ReplacingMergeTree(version)` позволяет newer representation одного event вытеснить old при background merge.
+Текущий `BreachRate`:
 
-Но это **eventual physical deduplication**. Query, требующий немедленно collapse duplicates, должен учитывать ClickHouse semantics (`FINAL` или aggregation strategy), иначе кратковременно могут существовать multiple versions до merge.
-
-## 9. Фильтры запросов
-
-`models.Filter`:
-- `From/To`;
-- `DepartmentID`;
-- `CategoryID`;
-- `Priority`.
-
-Это соответствует promoted dimensions table и позволяет partition/time + dimension pruning.
-
-## 10. Аналитика Asset
-
-Asset events также проецируются в generic domain table. `AssetSummary` строит:
-- created;
-- incidents;
-- repeated failures;
-- repairs;
-- inspections;
-- critical count;
-- by type/district breakdown.
-
-То есть Analytics не ограничен Ticket domain.
-
-## 11. Текущее состояние HA
-
-Current Kubernetes base содержит single ClickHouse workload.
-
-README рекомендует для production-grade HA при подтверждённой нагрузке:
-- ClickHouse Keeper;
-- replicated local tables;
-- Distributed tables;
-- минимум 2 shards × 2 replicas.
-
-Это **recommended target**, а не текущая implemented topology.
-
-## Полная бизнес-логика и инварианты
-
-Analytics Service строит производную модель чтения в ClickHouse. Она оптимизирована для агрегатов и отчётов, но не является transactional source of truth.
-
-### Ingestion
-
-`Consume` получает Kafka event и сохраняет нормализованную аналитическую строку через writer port. ClickHouse использует `ReplacingMergeTree(version)`, поэтому повторные версии одного logical event могут схлопываться при merge.
-
-### Денормализация
-
-В read model копируются Department, category, priority, status, timestamps, SLA и Asset dimensions. Это сознательная денормализация: аналитический запрос не должен выполнять distributed joins по operational PostgreSQL разных сервисов.
-
-### Методы чтения
-
-- `Overview` — объём и жизненный цикл Ticket;
-- `SLA` — response/resolution и breach summary;
-- `Breakdown` — группировка по измерению;
-- `Daily` — временной ряд;
-- `AssetSummary` — агрегаты инфраструктурных объектов и risk.
-
-Service methods read-only и логируют duration/ошибки.
-
-```sequence-diagram
-typeface clean
-autoNumber on
-DomainServices [icon: server] > Kafka [icon: kafka]: events
-Kafka > Analytics [icon: chart]: Consume
-Analytics > ClickHouse [icon: database]: analytical projection
-Report [icon: file-text] > Analytics: aggregate query
-Analytics > ClickHouse: GROUP BY / time series
-Analytics > Report: dataset
+```text
+(ResponseBreaches + ResolutionBreaches) / количество всех SLA events * 100
 ```
 
-### Replay
+Это **не** процент Ticket с нарушением SLA; это доля breach-events среди всех SLA events.
 
-Новый Kafka consumer group может прочитать event history заново и перестроить ClickHouse. Поэтому consumer logic должна переносить duplicates и быть детерминированной относительно event content.
+### 7.6. `Breakdown`
 
-### Eventual consistency
+Dimensions: `DEPARTMENT`, `CATEGORY`, `PRIORITY`, `STATUS`. Но источник содержит только `ticket.created`:
 
-Допустима задержка между source service и ClickHouse. Поэтому Analytics нельзя использовать для write-critical решения вроде «можно ли сейчас назначить Brigade» — такие проверки идут к владельцу домена.
+```text
+Count   = количество ticket.created с данным значением
+Percent = Count / total ticket.created * 100
+```
 
-### Ключевые инварианты
+Поэтому `STATUS` сейчас означает status в момент создания, а не текущий статус. Для текущий статус нужен `argMax(status,occurred_at) GROUP BY ticket_id`.
 
-- Analytics не пишет в operational databases;
-- задержка read model допустима;
-- duplicate/replay не должен логически удваивать метрики;
-- отсутствие Analytics не блокирует Ticket/Profile/Asset writes;
-- Report читает dataset, но не превращает Analytics в источник бизнес-состояния;
-- текущий ClickHouse deployment не считается HA без отдельной replicated topology.
+### 7.7. `Daily`
 
-## 12. Сценарии отказов
+Группировка по `toStartOfDay(occurred_at)`:
+- Created = `ticket.created`;
+- Completed = `ticket.completed`;
+- Canceled = `ticket.canceled`;
+- SLABreaches = `sla.*BREACHED*`.
+
+Это объём событий за день, не когортный анализ.
+
+### 7.8. `AssetSummary`
+
+Источник `assets.events.v1`:
+
+```text
+Created     = asset.CREATED
+Incidents   = asset.INCIDENT_RECORDED
+Repeated    = INCIDENT_RECORDED + payload.data.Repeated=true
+Repairs     = asset.REPAIR_COMPLETED
+Inspections = asset.INSPECTION_RECORDED
+Critical    = asset.RISK_UPDATED + payload.data.Level=CRITICAL
+```
+
+`Critical` — **число событий** CRITICAL risk update, а не число объектов, которые сейчас CRITICAL. ByType/ByDistrict считают incidents/repeated/repairs/critical и сортируют по incidents DESC.
+
+### 7.9. Фильтры и важная семантика периода
+
+Общий фильтр: From/To, DepartmentID, CategoryID, Priority; Asset добавляет asset_type/district.
+
+Фильтр времени применяется к `occurred_at` **до** реконструкции lifecycle Ticket. Если Ticket создан до `From`, но completed внутри периода, `created_at` может выпасть из CTE и time metrics исказятся. Для зрелой аналитики нужно разделять cohorts: «созданы в периоде», «завершены в периоде», «backlog на дату».
+
+## 8. Авторизация
+
+Все analytics gRPC queries требуют admin или dispatcher. Consume — внутренний Kafka consumer.
+
+Gateway-auth не заменяет доменные проверки: владелецship, Department/Brigade область доступа и текущее состояние проверяются там, где сервис владеет моделью.
+
+## 9. Транзакционные границы
+
+INSERT в ClickHouse независим от транзакции сервиса-источника; Kafka offset commit только после успешного Store.
+
+ACID заканчивается на локальном хранилище сервиса. gRPC/Kafka/S3/SMTP вызовы не являются частью PostgreSQL transaction.
+
+## 10. Конкурентный доступ
+
+Стабильные `event_id` + `version` + ReplacingMergeTree позволяют повторное проигрывание и дубликаты; немедленное физическое удаление дубликатов без FINAL не гарантируется.
+
+## 11. Идемпотентность
+
+Стабильные identity/version события для повторного проигрывания; queries use FINAL.
+
+## 12. Kafka
+
+**Получает:** auth, tickets, departments, brigades, profiles, locations, routing, dispatch, sla, notifications, reports, assets topics.
+
+Бизнес-события не публикует.
+
+## 13. Фоновые обработчики
+
+Отдельный Kafka consumer worker на каждый topic из `KAFKA_TOPICS`.
+
+## 14. Внешние зависимости
+
+ClickHouse; Kafka; Gateway/Report как gRPC readers.
+
+## 15. Работа при отказах
 
 **ClickHouse down**  
-Потребитель Kafka lag растёт; transactional services продолжают работать.
+Потребитель Kafka задержку растёт; transactional services продолжают работать.
 
 **потребитель bug / bad проекция**  
 Создать new потребитель group + rebuild fixed модель для чтения.
@@ -278,24 +274,39 @@ Version + event identity должны нормализовать representation;
 **Analytics unavailable**  
 Operational Ticket/Dispatch path не должен зависеть от него. Report generation временно не работает, но core workflow продолжает работать.
 
-## 13. Связанные разделы
+## 16. Инварианты
 
-- [Report Service](report.md)
-- [Asset Service](asset.md)
-- [SLA Service](sla.md)
-- [Архитектура Kafka](../architecture/kafka-event-architecture.md)
-- [Observability](../observability/README.md)
+- только чтение к operational DB;
+- задержку допустим;
+- replay не удваивает logical metrics;
+- semantics event/текущий-state/cohort должны различаться.
 
+## 17. Особые случаи
+
+`occurred_at` payload имеет приоритет над Kafka timestamp. `created_at/updated_at` сущности не считаются временем последующего event. Asset Critical — число CRITICAL update events, не текущее состояние реестра.
+
+## 18. Sequence diagrams
+
+Eraser DSL не встраивается в Markdown fenced-code, потому что Git Sync показывает такой блок как обычный код. Используются отдельные `.eraserdiagram`:
+
+- [`analytics-business-logic.eraserdiagram`](../diagrams/analytics-business-logic.eraserdiagram)
+- [`analytics-sequence.eraserdiagram`](../diagrams/analytics-sequence.eraserdiagram)
+
+## 19. ERD
+
+- [`analytics-erd.eraserdiagram`](../diagrams/analytics-erd.eraserdiagram) — редактируемая ERD.
+
+Полный список таблиц, полей, ограничений и индексов остаётся в разделе 5.
+
+## 20. Известные ограничения реализации
+
+- Готовые metrics только Ticket/SLA/Asset.
+- Breakdown STATUS = status на ticket.created, не текущий статус.
+- BreachRate = breach events / all SLA events.
+- Time filter до lifecycle reconstruction искажает cross-period cohorts.
+- SLA dimension filters зависят от event payload.
+- ClickHouse сейчас single-node.
 
 ---
 
-## Исходники диаграмм
-
-Эти же диаграммы сохранены отдельно в `.eraserdiagram`, чтобы их можно было редактировать как diagram-as-code:
-
-- [`analytics-erd.eraserdiagram`](../diagrams/analytics-erd.eraserdiagram)
-- [`analytics-sequence.eraserdiagram`](../diagrams/analytics-sequence.eraserdiagram)
-
-## Дополнительная схема бизнес-логики
-
-- [`analytics-business-logic.eraserdiagram`](../diagrams/analytics-business-logic.eraserdiagram) — основная схема бизнес-процесса.
+[К индексу сервисов](README.md) · [Индекс бизнес-логики](../reference/business-logic-index.md) · [Владение данными](../reference/data-владелецship.md)

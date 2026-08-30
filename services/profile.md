@@ -1,25 +1,8 @@
-# Profile Service — Подробное устройство
+# Profile Service — подробная документация
 
-> **Источник истины:** `test` @ `b944502fd1fd72ad91ab7a8f06851d90e7a5c19e`. Страница сверена с текущими моделями, сервисной логикой, репозиториями данных, миграциями и фактической конфигурацией зависимостей при запуске.
+> **Источник истины:** `automatic_system`, ветка `test`, commit `b944502fd1fd72ad91ab7a8f06851d90e7a5c19e`. Страница построена по текущим models, service/repository, handlers, workers/consumers и migrations.
 
-
-## Структура исходного кода
-
-Основные файлы, определяющие реализацию этого доменного контекста:
-
-```text
-Profile_Service/
-├── models/                 доменные структуры, enum и входные/выходные DTO
-├── src/core/service/       бизнес- и прикладная логика
-├── src/core/repository/    запросы к хранилищу и транзакционные операции
-├── src/core/handler/       преобразование gRPC-транспорта (если выделен отдельной папкой)
-├── src/cmd/server/         инициализация, зависимости, фоновые обработчики/потребители
-└── scheme/                 SQL/ClickHouse migrations
-```
-
-Если старый README расходится с реализацией, приоритет имеют `models`, `src/core/service`, фактическое подключение зависимостей при запуске в `src/cmd/server` и `scheme`.
-
-## 1. Назначение и зона ответственности
+## 1. Назначение сервиса
 
 Profile Service владеет **персональным и рабочим представлением пользователя**, но сознательно не владеет учётные данные и ролями — это Auth Service. Он также не владеет departments и глобальным skills catalogue: они являются логическими ссылками на Department и Brigade.
 
@@ -41,28 +24,41 @@ WorkProfile        — рабочая сущность
    +-- Effective Skill Grants
 ```
 
-## 2. Внутренние слои
+## 2. Границы ответственности
+
+**Владеет:** UserProfile, WorkProfile, рабочими статусами, certification types, certifications, skill grants и effective skills.
+
+**Не владеет:** identity/password/session — Auth; Department registry — Department; Brigade membership и глобальный skill catalog — Brigade.
+
+## 3. Внутреннее устройство
+
+Основные файлы, определяющие реализацию этого доменного контекста:
 
 ```text
-gRPC Handler
-   ↓
-UserProfileService / WorkProfileService / CertificationService / InternalService
-   ↓
-Repositories + transactional helpers
-   ↓
-PostgreSQL
+Profile_Service/
+├── models/                 доменные структуры, enum и входные/выходные DTO
+├── src/core/service/       бизнес- и прикладная логика
+├── src/core/repository/    запросы к хранилищу и транзакционные операции
+├── src/core/handler/       преобразование gRPC-транспорта (если выделен отдельной папкой)
+├── src/cmd/server/         инициализация, зависимости, фоновые обработчики/потребители
+└── scheme/                 SQL/ClickHouse migrations
 ```
 
-External Синхронные зависимости:
-- Auth — account/user validation where required;
-- Department — active department validation.
+Если старый README расходится с реализацией, приоритет имеют `models`, `src/core/service`, фактическое подключение зависимостей при запуске в `src/cmd/server` и `scheme`.
 
-Async output:
-- `profiles.events.v1` through outbox.
+```text
+Handler / transport adapter
+        ↓
+Service / business rules
+        ↓
+Repository / ports
+        ↓
+DB / external systems
+```
 
-Brigade consumes profile events to maintain фоновый обработчик/member skill проекция.
+Handler отвечает за транспортные данные и actor metadata, Service — за бизнес-правила и orchestration, Repository — за атомарные операции хранилища.
 
-## 3. Основные доменные правила
+## 4. Доменные сущности
 
 - Один Auth user имеет максимум один `UserProfile`.
 - Один `UserProfile` имеет максимум один `WorkProfile`.
@@ -74,76 +70,9 @@ Brigade consumes profile events to maintain фоновый обработчик/
 - Manual grant и certification grant различаются через `source_type`.
 - Cross-service IDs не оформляются FK к чужим databases.
 
-## 4. Модель данных
+## 5. База данных
 
-```entity-relationship-diagram
-notation crows-feet
-typeface clean
-user_profiles [icon: user, color: blue] {
-  id uuid pk
-  user_id uuid unique
-  full_name varchar
-  phone varchar
-  avatar_file_id uuid
-  preferred_contact_method varchar
-}
-work_profiles [icon: briefcase, color: blue] {
-  id uuid pk
-  user_profile_id uuid fk unique
-  department_id uuid
-  employee_number varchar unique
-  position varchar
-  status varchar
-  deactivated_at timestamptz
-}
-work_profile_status_history [icon: history, color: gray] {
-  id uuid pk
-  work_profile_id uuid fk
-  from_status varchar
-  to_status varchar
-  reason text
-  changed_by_user_id uuid
-}
-certification_types [icon: badge-check, color: purple] {
-  id uuid pk
-  code varchar unique
-  name varchar
-  default_validity_days int
-  requires_file bool
-  active bool
-}
-certification_type_skills {
-  id uuid pk
-  certification_type_id uuid fk
-  skill_id uuid
-  proficiency_level varchar
-  active bool
-}
-work_profile_certifications [icon: file-check, color: orange] {
-  id uuid pk
-  work_profile_id uuid fk
-  certification_type_id uuid fk
-  status varchar
-  certificate_file_id uuid
-  verified_by_user_id uuid
-  verified_at timestamptz
-}
-work_profile_skill_grants [icon: sparkles, color: green] {
-  id uuid pk
-  work_profile_id uuid fk
-  skill_id uuid
-  source_type varchar
-  source_id uuid
-  valid_until timestamptz
-  active bool
-}
-user_profiles.id < work_profiles.user_profile_id
-work_profiles.id < work_profile_status_history.work_profile_id
-work_profiles.id < work_profile_certifications.work_profile_id
-certification_types.id < work_profile_certifications.certification_type_id
-certification_types.id < certification_type_skills.certification_type_id
-work_profiles.id < work_profile_skill_grants.work_profile_id
-```
+[Диаграмма вынесена в отдельный `.eraserdiagram`; см. разделы 18–19.]
 
 
 ### `user_profiles`
@@ -336,7 +265,7 @@ Transactional Outbox Profile Service.
 **Индексы и типовые запросы**
 
 - `(status,next_attempt_at,created_at)` — relay work queue.
-- `(aggregate_type,aggregate_id)` — aggregate event history/diagnostics.
+- `(aggregate_type,aggregate_id)` — aggregate event история/diagnostics.
 - `locked_at WHERE non-null` — recovery of stuck processing.
 
 ### `idempotency_keys`
@@ -359,80 +288,60 @@ Idempotent write-state cache.
 | `updated_at` | `TIMESTAMPTZ` | default now() | Время последнего изменения записи. |
 | `expires_at` | `TIMESTAMPTZ` | default +24h | Время истечения срока действия записи/токена/резерва. |
 
+### Почему модель сделана именно так
 
-## 5. Основные прикладные методы
+UserProfile отделён от WorkProfile; certification source отделён от grants, чтобы сохранять происхождение навыка и корректно отзывать производные skills.
 
-| Группа | Методы | Что делают |
-| --- | --- | --- |
-| User profile | `CreateUserProfile`, `GetUserProfileByID`, `GetUserProfileByUserID`, `GetMyUserProfile`, `ListUserProfiles`, `UpdateUserProfile` | CRUD/read модели общего профиля с владение данными/access checks. |
-| Work profile | `CreateWorkProfile`, `GetWorkProfileByID`, `GetWorkProfileByUserID`, `ListWorkProfiles`, `UpdateWorkProfile`, `DeactivateWorkProfile`, `ChangeWorkProfileDepartment`, `SetWorkProfileStatus`, `GetWorkProfileStatusHistory` | Рабочий жизненный цикл, принадлежность к подразделению и status history. |
-| Internal checks | `ResolveWorkingDepartment`, `CheckProfileCanJoinBrigade` | Внутренний API для определения operational department и допуска фоновый обработчик-а в brigade. |
-| Certification type | `CreateCertificationType`, `UpdateCertificationType`, `ListCertificationTypes`, `Add/Remove/ListCertificationTypeSkill` | Управление квалификационными templates и mapping на skills. |
-| фоновый обработчик certifications | `Upload`, `Verify`, `Reject`, `Revoke`, `Expire`, `ListWorkProfileCertifications` | Полный жизненный цикл конкретных документов фоновый обработчик-а. |
-| Effective skills | `GrantManualWorkProfileSkill`, `RevokeWorkProfileSkillGrant`, `ListEffectiveWorkProfileSkills`, `BatchList...`, `CheckWorkProfileHasSkills` | Вычислимый/материализованный skill layer для Brigade/Dispatch. |
+Логические UUID другого сервиса не превращаются в cross-service FK: такая целостность проверяется доменным вызовом, событием или reconciliation.
 
+## 6. Машины состояний
 
-## 6. Создание и изменение WorkProfile
+WorkProfile: `ACTIVE`, `INACTIVE`, `ON_SHIFT`, `OFF_SHIFT`, `SUSPENDED`. Worker self-transitions: `ACTIVE/OFF_SHIFT -> ON_SHIFT`, `ON_SHIFT -> OFF_SHIFT`. Certification: `PENDING -> VERIFIED|REJECTED`, затем может стать `REVOKED` или `EXPIRED`.
 
-```sequence-diagram
-typeface clean
-autoNumber on
-Gateway > Profile: Create/Change WorkProfile
-Profile > Auth: validate user/account when needed
-Profile > Department: GetDepartmentByID
-Department > Profile: ACTIVE department
-Profile > PostgreSQL: transaction
-Profile > PostgreSQL: work_profile + status/history + outbox
-Profile > Gateway: result
-```
+### Связанные flow-схемы
 
+- [`profile-business-logic.eraserdiagram`](../diagrams/profile-business-logic.eraserdiagram)
 
-Department validation находится в Profile service orchestration, поэтому foreign key на чужую DB не нужен. Это сохраняет автономность доменный контекст и позволяет потом заменить sync validation на проекция без миграции DB constraints.
+## 7. Полная бизнес-логика
 
-## 7. Проверка сертификатов и производные навыки
+### 7.1. Все операции текущего Service layer
 
-```sequence-diagram
-typeface clean
-autoNumber on
-Admin [icon: user] > Gateway [icon: gateway]: Verify certification
-Gateway > Profile [icon: server]: VerifyWorkProfileCertification
-Profile > PostgreSQL [icon: postgresql]: Lock/load certification
-Profile > Profile: validate PENDING + permissions
-Profile > PostgreSQL: mark VERIFIED
-Profile > PostgreSQL: load certification_type_skills
-loop [label: each mapped skill] {
-  Profile > PostgreSQL: create skill grant(source=CERTIFICATION)
-}
-Profile > PostgreSQL: создать событие в outbox
-Profile > Gateway: certification + skill grants
-Profile --> Kafka [icon: kafka]: profile event via outbox relay
-Kafka --> Brigade [icon: server]: update worker-skill projection
-```
-
-
-`work_profile_skill_grants` — важная таблица: она отделяет **факт действующего capability** от документа, который этот capability породил. Благодаря этому проверка skills не обязана каждый раз выполнять сложный join по certifications/type mappings.
-
-## 8. Модель контроля доступа
-
-Profile methods получают:
-- actor user ID;
-- actor roles;
-- при необходимости вычисляют actor department.
-
-Типовые правила:
-- пользователь редактирует свой UserProfile;
-- административные роли могут читать/изменять более широкий scope;
-- фоновый обработчик list/read обычно ограничивается department boundary;
-- certification verification — privileged operation;
-- internal methods должны использоваться доверенными service callers.
-
-## 9. Согласованность событий
-
-Domain mutation + outbox event должны попадать в одну transaction. Потребители Kafka используют event ID/inbox semantics, чтобы повторная доставка не создавала duplicate state.
-
-Profile events нужны прежде всего Brigade Service, чтобы не делать synchronous Profile lookup в каждом operational check.
-
-## Полная бизнес-логика и инварианты
+| Операция | Назначение | Проверки | Изменения / эффекты |
+|---|---|---|---|
+| `CreateUserProfile` | Создание сущности/факта | validation, auth, uniqueness/текущее состояние | локальная запись; история/outbox/derived effects где предусмотрено |
+| `GetUserProfileByID` | Чтение/выборка | ID/filter + access область доступа | только чтение |
+| `GetUserProfileByUserID` | Чтение/выборка | ID/filter + access область доступа | только чтение |
+| `GetMyUserProfile` | Чтение/выборка | ID/filter + access область доступа | только чтение |
+| `ListUserProfiles` | Чтение/выборка | ID/filter + access область доступа | только чтение |
+| `UpdateUserProfile` | Изменение состояния | текущая сущность + auth + доменные проверки | UPDATE/история/outbox/derived effects |
+| `CreateWorkProfile` | Создание сущности/факта | validation, auth, uniqueness/текущее состояние | локальная запись; история/outbox/derived effects где предусмотрено |
+| `GetWorkProfileByID` | Чтение/выборка | ID/filter + access область доступа | только чтение |
+| `GetWorkProfileByUserID` | Чтение/выборка | ID/filter + access область доступа | только чтение |
+| `ListWorkProfiles` | Чтение/выборка | ID/filter + access область доступа | только чтение |
+| `UpdateWorkProfile` | Изменение состояния | текущая сущность + auth + доменные проверки | UPDATE/история/outbox/derived effects |
+| `DeactivateWorkProfile` | Удаление/деактивация | auth + protective invariants | локальное удаление/изменение состояния + cleanup/event |
+| `ChangeWorkProfileDepartment` | Доменный transition | текущее состояние + auth | status/история/outbox/побочные эффекты |
+| `SetWorkProfileStatus` | Доменный transition | текущее состояние + auth | status/история/outbox/побочные эффекты |
+| `GetWorkProfileStatusHistory` | Чтение/выборка | ID/filter + access область доступа | только чтение |
+| `CreateCertificationType` | Создание сущности/факта | validation, auth, uniqueness/текущее состояние | локальная запись; история/outbox/derived effects где предусмотрено |
+| `UpdateCertificationType` | Изменение состояния | текущая сущность + auth + доменные проверки | UPDATE/история/outbox/derived effects |
+| `ListCertificationTypes` | Чтение/выборка | ID/filter + access область доступа | только чтение |
+| `AddCertificationTypeSkill` | Доменная операция | validation + authorization | изменение/чтение по service logic |
+| `RemoveCertificationTypeSkill` | Удаление/деактивация | auth + protective invariants | локальное удаление/изменение состояния + cleanup/event |
+| `ListCertificationTypeSkills` | Чтение/выборка | ID/filter + access область доступа | только чтение |
+| `UploadWorkProfileCertification` | Создание сущности/факта | validation, auth, uniqueness/текущее состояние | локальная запись; история/outbox/derived effects где предусмотрено |
+| `VerifyWorkProfileCertification` | Доменный transition | текущее состояние + auth | status/история/outbox/побочные эффекты |
+| `RejectWorkProfileCertification` | Доменный transition | текущее состояние + auth | status/история/outbox/побочные эффекты |
+| `RevokeWorkProfileCertification` | Доменный transition | текущее состояние + auth | status/история/outbox/побочные эффекты |
+| `ExpireWorkProfileCertifications` | Доменный transition | текущее состояние + auth | status/история/outbox/побочные эффекты |
+| `ListWorkProfileCertifications` | Чтение/выборка | ID/filter + access область доступа | только чтение |
+| `GrantManualWorkProfileSkill` | Создание сущности/факта | validation, auth, uniqueness/текущее состояние | локальная запись; история/outbox/derived effects где предусмотрено |
+| `RevokeWorkProfileSkillGrant` | Доменный transition | текущее состояние + auth | status/история/outbox/побочные эффекты |
+| `ListEffectiveWorkProfileSkills` | Чтение/выборка | ID/filter + access область доступа | только чтение |
+| `BatchListEffectiveWorkProfileSkills` | Доменная операция | validation + authorization | изменение/чтение по service logic |
+| `CheckWorkProfileHasSkills` | Проверка/вычисление | input/dependency validation | обычно read/compute |
+| `ResolveWorkingDepartment` | Проверка/вычисление | input/dependency validation | обычно read/compute |
+| `CheckProfileCanJoinBrigade` | Проверка/вычисление | input/dependency validation | обычно read/compute |
 
 Profile Service содержит пользовательский профиль, рабочий профиль и квалификации. Identity остаётся в Auth, Department — в Department Service, каталог навыков — в Brigade Service.
 
@@ -444,7 +353,7 @@ Profile Service содержит пользовательский профиль
 3. При настроенном `userChecker` проверяет существование Auth user.
 4. Выполняет запись через `runCommand`, поэтому write связан с idempotency/outbox.
 
-`GetUserProfileByID/GetUserProfileByUserID` разрешают admin либо владельца. `GetMyUserProfile` всегда использует `ActorUserID`. `ListUserProfiles` является административной операцией. `UpdateUserProfile` предварительно читает текущий профиль и разрешает изменение admin либо owner.
+`GetUserProfileByID/GetUserProfileByUserID` разрешают admin либо владельца. `GetMyUserProfile` всегда использует `ActorUserID`. `ListUserProfiles` является административной операцией. `UpdateUserProfile` предварительно читает текущий профиль и разрешает изменение admin либо владелец.
 
 ### Создание и изменение `WorkProfile`
 
@@ -460,7 +369,7 @@ Profile Service содержит пользовательский профиль
 
 `DeactivateWorkProfile`:
 - только admin;
-- переход выполняется repository-операцией, чтобы связанные timestamps/history менялись согласованно.
+- переход выполняется repository-операцией, чтобы связанные timestamps/история менялись согласованно.
 
 ### Кто может читать WorkProfile
 
@@ -484,19 +393,7 @@ ON_SHIFT  -> OFF_SHIFT
 
 Повторная установка того же статуса разрешена. Admin не ограничивается helper `isWorkerStatusTransitionAllowed`, но repository/model validation остаётся последней защитой.
 
-```flow-chart
-typeface clean
-Active [label: ACTIVE, color: green]
-OnShift [label: ON_SHIFT, color: blue]
-OffShift [label: OFF_SHIFT, color: gray]
-Inactive [label: INACTIVE, color: red]
-Suspended [label: SUSPENDED, color: orange]
-Active > OnShift: worker starts shift
-OffShift > OnShift: worker starts shift
-OnShift > OffShift: worker ends shift
-Active > Inactive: admin
-OnShift > Suspended: admin
-```
+[Диаграмма вынесена в отдельный `.eraserdiagram`; см. разделы 18–19.]
 
 ### Загрузка сертификата
 
@@ -513,16 +410,7 @@ OnShift > Suspended: admin
 
 `VerifyWorkProfileCertification` доступен admin/HR. Repository переводит certification в `VERIFIED` и создаёт derived `work_profile_skill_grants` из `certification_type_skills`.
 
-```sequence-diagram
-typeface clean
-autoNumber on
-Worker [icon: user] > Profile [icon: user]: Upload certification
-Profile > PostgreSQL [icon: postgresql]: PENDING
-HR [icon: user-check] > Profile: Verify
-Profile > PostgreSQL: VERIFIED + derived skill grants + outbox
-Profile --> Kafka [icon: kafka]: profiles.events.v1
-Kafka --> Brigade [icon: users]: update member skill projection
-```
+[Диаграмма вынесена в отдельный `.eraserdiagram`; см. разделы 18–19.]
 
 ### Reject / Revoke / Expire
 
@@ -546,7 +434,7 @@ Kafka --> Brigade [icon: users]: update member skill projection
 
 ### Согласованность с Brigade
 
-Profile является источником истины по квалификациям. Brigade поддерживает локальную Kafka-проекцию skills для быстрого чтения, но при write-critical `AddBrigadeMember` выполняется синхронная проверка Profile. Это сочетает eventual consistency и актуальную проверку перед изменением membership.
+Profile является источником истины по квалификациям. Brigade поддерживает локальную Kafka-проекцию skills для быстрого чтения, но при критичных операций записи `AddBrigadeMember` выполняется синхронная проверка Profile. Это сочетает eventual consistency и актуальную проверку перед изменением membership.
 
 ### Ключевые инварианты
 
@@ -559,7 +447,41 @@ Profile является источником истины по квалифик
 - revoked/expired certification не оставляет активные derived grants;
 - ручные и certification grants имеют различимый источник.
 
-## 10. Сценарии отказов
+## 8. Авторизация
+
+UserProfile: admin или владелец; list — admin. WorkProfile mutations — admin, кроме ограниченного self SetStatus. Dispatcher читает только свой Department. Certification type/mapping — admin; verify/reject/revoke/manual grants — admin/HR; upload — admin/HR/владелец; batch/internal operations — admin/internal.
+
+Gateway-auth не заменяет доменные проверки: владелецship, Department/Brigade область доступа и текущее состояние проверяются там, где сервис владеет моделью.
+
+## 9. Транзакционные границы
+
+`runCommand` объединяет domain write, idempotency и outbox в локальной PostgreSQL transaction. Auth/Department gRPC checks выполняются до неё.
+
+ACID заканчивается на локальном хранилище сервиса. gRPC/Kafka/S3/SMTP вызовы не являются частью PostgreSQL transaction.
+
+## 10. Конкурентный доступ
+
+1:1 profile constraints, unique active grants и state validation защищают конкурирующие команды. Kafka projection Brigade eventual-consistent.
+
+## 11. Идемпотентность
+
+Write methods используют `idempotency_keys`; Kafka consumers downstream используют inbox dedup.
+
+## 12. Kafka
+
+**Публикует:** `profiles.events.v1` через outbox.
+
+**Получает:** основной домен не строится из Kafka; Brigade потребляет эти events.
+
+## 13. Фоновые обработчики
+
+Outbox relay. Expiry certifications может запускаться внутренним/background вызовом `ExpireWorkProfileCertifications`.
+
+## 14. Внешние зависимости
+
+PostgreSQL; Auth Service; Department Service.
+
+## 15. Работа при отказах
 
 - Auth/Department unavailable во время write validation → operation должна завершаться dependency error, а не сохранять непроверенную ссылку.
 - Certification File ID является Логическая ссылка: удаление/недоступность File Service не должно разрушать профильную транзакция БД.
@@ -567,31 +489,37 @@ Profile является источником истины по квалифик
 - `processed_events` и outbox требуют retention policy.
 - Изменение department фоновый обработчик-а может конфликтовать с активным brigade membership; это cross-service invariant и требует event/process coordination.
 
-## 11. Почему модель разделена именно так
+## 16. Инварианты
 
-`UserProfile` не смешан с `WorkProfile`, потому что обычный пользователь системы не обязан быть сотрудником. Это также предотвращает протекание HR/operational fields в потребитель-facing profile.
+- один user -> один UserProfile и WorkProfile;
+- worker не выполняет произвольные status transitions;
+- revoked/expired certification не оставляет активный derived grant;
+- dispatcher не читает чужой Department.
 
-`SkillGrant` отделён от `Certification`, потому что skills могут появляться из нескольких источников и иметь разные сроки действия.
+## 17. Особые случаи
 
-## 12. Related
+Department dispatcher-а разрешается из его WorkProfile, а не доверяется request. Certification может требовать file. Effective skill различает MANUAL и CERTIFICATION source.
 
-- [Auth](auth.md)
-- [Department](department.md)
-- [Brigade](brigade.md)
-- [File](file.md)
-- [Kafka architecture](../architecture/kafka-event-architecture.md)
+## 18. Sequence diagrams
 
+Eraser DSL не встраивается в Markdown fenced-code, потому что Git Sync показывает такой блок как обычный код. Используются отдельные `.eraserdiagram`:
 
----
-
-## Исходники диаграмм
-
-Эти же диаграммы сохранены отдельно в `.eraserdiagram`, чтобы их можно было редактировать как diagram-as-code:
-
-- [`profile-erd.eraserdiagram`](../diagrams/profile-erd.eraserdiagram)
+- [`profile-business-logic.eraserdiagram`](../diagrams/profile-business-logic.eraserdiagram)
 - [`profile-sequence-2.eraserdiagram`](../diagrams/profile-sequence-2.eraserdiagram)
 - [`profile-sequence.eraserdiagram`](../diagrams/profile-sequence.eraserdiagram)
 
-## Дополнительная схема бизнес-логики
+## 19. ERD
 
-- [`profile-business-logic.eraserdiagram`](../diagrams/profile-business-logic.eraserdiagram) — основная схема бизнес-процесса.
+- [`profile-erd.eraserdiagram`](../diagrams/profile-erd.eraserdiagram) — редактируемая ERD.
+
+Полный список таблиц, полей, ограничений и индексов остаётся в разделе 5.
+
+## 20. Известные ограничения реализации
+
+- Brigade skill projection может кратковременно отставать.
+- Internal-call semantics должны быть защищены сетевой границей.
+- Batch operations требуют контроля нагрузки.
+
+---
+
+[К индексу сервисов](README.md) · [Индекс бизнес-логики](../reference/business-logic-index.md) · [Владение данными](../reference/data-владелецship.md)

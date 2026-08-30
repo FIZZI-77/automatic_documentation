@@ -1,9 +1,29 @@
-# Location Service — Подробное устройство
+# Location Service — подробная документация
 
-> **Источник истины:** `test` @ `b944502fd1fd72ad91ab7a8f06851d90e7a5c19e`. Страница сверена с текущими моделями, сервисной логикой, репозиториями данных, миграциями и фактической конфигурацией зависимостей при запуске.
+> **Источник истины:** `automatic_system`, ветка `test`, commit `b944502fd1fd72ad91ab7a8f06851d90e7a5c19e`. Страница построена по текущим models, service/repository, handlers, workers/consumers и migrations.
 
+## 1. Назначение сервиса
 
-## Структура исходного кода
+Location Service — не просто CRUD координат. Это **real-time операционное состояние service** с двумя разными Хранилище semantics:
+
+```text
+Redis             = latest operational truth
+PostgreSQL/PostGIS = historical durable truth
+```
+
+Такое разделение оправдано разными workloads:
+- Dispatch нужен быстрый текущий location;
+- аналитике/аудиту нужна история;
+- geo queries требуют spatial indexes;
+- высокий поток телеметрия не должен превращать каждую read в тяжёлый SQL query.
+
+## 2. Границы ответственности
+
+**Владеет:** текущий positions, device/vehicle mapping, sequence/dedup, GEO, signal state, история и geo zones.
+
+**Не владеет:** Route, Ticket, Brigade membership.
+
+## 3. Внутреннее устройство
 
 Основные файлы, определяющие реализацию этого доменного контекста:
 
@@ -19,64 +39,26 @@ Location_Service/
 
 Если старый README расходится с реализацией, приоритет имеют `models`, `src/core/service`, фактическое подключение зависимостей при запуске в `src/cmd/server` и `scheme`.
 
-## 1. Назначение и зона ответственности
-
-Location Service — не просто CRUD координат. Это **real-time operational state service** с двумя разными Хранилище semantics:
-
 ```text
-Redis             = latest operational truth
-PostgreSQL/PostGIS = historical durable truth
+Handler / transport adapter
+        ↓
+Service / business rules
+        ↓
+Repository / ports
+        ↓
+DB / external systems
 ```
 
-Такое разделение оправдано разными workloads:
-- Dispatch нужен быстрый current location;
-- аналитике/аудиту нужна history;
-- geo queries требуют spatial indexes;
-- высокий поток телеметрия не должен превращать каждую read в тяжёлый SQL query.
+Handler отвечает за транспортные данные и actor metadata, Service — за бизнес-правила и orchestration, Repository — за атомарные операции хранилища.
 
-## 2. Компоненты выполнения
-
-```cloud-architecture-diagram
-direction right
-typeface clean
-Transponder [icon: radio, color: blue]
-LocationAPI [label: "Location Service", icon: server, color: blue]
-Redis [icon: redis, color: red]
-HistoryBuffer [label: "Bounded memory buffer", icon: layers, color: orange]
-PostGIS [label: "PostgreSQL/PostGIS", icon: postgresql, color: green]
-RedisStream [label: "Redis Stream locations:events", icon: list, color: red]
-Relay [label: "Kafka relay", icon: send, color: purple]
-Kafka [icon: kafka, color: purple]
-
-Transponder > LocationAPI: POST /v1/positions
-LocationAPI > Redis: atomic current state + GEO + sequence
-LocationAPI > HistoryBuffer: enqueue position
-HistoryBuffer > PostGIS: pgx.CopyFrom batch
-LocationAPI > RedisStream: BrigadeSignalLost only
-RedisStream > Relay: consumer group
-Relay > Kafka: locations.events.v1
-```
-
-
-Внутри service есть:
-- gRPC Position API;
-- отдельный HTTP телеметрия endpoint;
-- Redis repository;
-- PostGIS history repository;
-- GeoZone repository;
-- bounded in-memory history buffer;
-- batch history фоновый обработчик;
-- lost-signal detector;
-- Redis Stream → Kafka relay.
-
-## 3. Доменная модель
+## 4. Доменные сущности
 
 `Position` содержит:
 - event/device/vehicle/brigade identity;
 - sequence;
 - coordinates;
 - speed/heading/accuracy/altitude;
-- simulated flag;
+- simulated fзадержку;
 - source and receive timestamps.
 
 `CurrentLocation` добавляет:
@@ -98,37 +80,9 @@ Signal state:
 ONLINE -> STALE -> OFFLINE
 ```
 
-## 4. Модель данных
+## 5. База данных
 
-```entity-relationship-diagram
-notation crows-feet
-typeface clean
-position_history [icon: map-pin, color: blue] {
-  recorded_at timestamptz pk
-  id uuid pk
-  event_id uuid
-  device_id varchar
-  vehicle_id uuid
-  brigade_id uuid
-  sequence bigint
-  latitude float
-  longitude float
-  position geography
-  speed_kmh float
-  heading float
-  accuracy_meters float
-  simulated bool
-  received_at timestamptz
-}
-geo_zones [icon: map, color: green] {
-  id uuid pk
-  department_id uuid
-  name varchar
-  zone geography
-  active bool
-  created_at timestamptz
-}
-```
+[Диаграмма вынесена в отдельный `.eraserdiagram`; см. разделы 18–19.]
 
 
 ### `position_history`
@@ -152,15 +106,15 @@ Durable historical телеметрия. Таблица range-partitioned по `
 | `altitude_meters` | `DOUBLE PRECISION` | NULL |  |
 | `simulated` | `BOOLEAN` | default false | Отличает simulator traffic от real device телеметрия. |
 | `recorded_at` | `TIMESTAMPTZ` | PK part | Время измерения на source/device. |
-| `received_at` | `TIMESTAMPTZ` | default now() | Время приёма серверная часть-ом; позволяет измерять transport lag. |
+| `received_at` | `TIMESTAMPTZ` | default now() | Время приёма серверная часть-ом; позволяет измерять transport задержку. |
 
 **Индексы и типовые запросы**
 
 - Partitioning `RANGE(recorded_at)` + monthly partitions.
 - `(recorded_at,event_id)` unique — dedup в partitioned table.
 - `(recorded_at,device_id,sequence)` unique — sequence uniqueness.
-- `(brigade_id,recorded_at DESC)` — brigade history.
-- `vehicle_id`, `device_id` history indexes.
+- `(brigade_id,recorded_at DESC)` — brigade история.
+- `vehicle_id`, `device_id` история indexes.
 - `received_at DESC` — ingestion diagnostics.
 - GiST(position) — spatial queries.
 
@@ -188,129 +142,37 @@ Department-level PostGIS zones.
 - Partial UNIQUE `(department_id,lower(name)) WHERE active=true`.
 - GiST(zone) — проверки попадания точки в полигон.
 
+### Почему модель сделана именно так
 
-## 5. Модель данных Redis
+Redis оптимизирован под миллисекундный текущий/GEO read, PostGIS — под исторические и пространственные запросы.
 
-Текущее оперативное состояние хранится вне SQL:
+Логические UUID другого сервиса не превращаются в cross-service FK: такая целостность проверяется доменным вызовом, событием или reconciliation.
 
-```text
-location:brigade:<uuid>               Hash with last full position
-location:device:<id>:brigade          device -> brigade mapping
-location:vehicle:<uuid>:brigade       vehicle -> brigade mapping
-locations:brigades:geo                Redis GEO index
-locations:signal:last_seen            sorted set by received_at
-locations:events                      Redis Stream for событие потери сигналаs
-```
+## 6. Машины состояний
 
-`SaveCurrentLocation` использует Lua, чтобы atomically:
-1. проверить sequence;
-2. обновить hash;
-3. обновить mappings;
-4. обновить GEO;
-5. обновить last-seen index.
+Signal: `ONLINE -> STALE -> OFFLINE`. Current config: stale после 5m, offline после 10m.
 
-Это важно: split multi-command update без Lua мог бы оставить несогласованное оперативное состояние после частичный отказ.
+### Связанные flow-схемы
 
-## 6. Методы сервиса
+- [`location-business-logic.eraserdiagram`](../diagrams/location-business-logic.eraserdiagram)
 
-| Метод | Назначение | Основное Хранилище |
-| --- | --- | --- |
-| `RecordPosition` | Принимает телеметрия, проверка дубликатов и порядка событий, обновляет оперативное состояние. | Redis + асинхронный буфер истории. |
-| `GetCurrentLocation` | Последняя позиция brigade/vehicle/device, состояние сигнала. | Redis; необязательное резервное чтение из SQL предусмотрен архитектурной документации. |
-| `GetCurrentLocations` | Пакетное получение текущего состояния для Dispatch/Routing. | Redis пакетное чтение через Redis pipeline. |
-| `ListPositionHistory` | История brigade за `[From,To)`. | PostgreSQL/PostGIS. |
-| `FindNearbyBrigades` | Поиск в радиусе с freshness filter. | Redis GEO для operational path / PostGIS для сложных cases. |
-| `DetectLostSignals` | Фоновый ONLINE→STALE→OFFLINE scanner. | Redis sorted set + Lua + Stream. |
-| `Create/Update/Delete/ListGeoZone` | CRUD department геозоны. | PostGIS. |
-| `CheckPointInZones` | проверки попадания точки в полигон. | PostGIS `ST_Covers`/`ST_Contains` semantics. |
+## 7. Полная бизнес-логика
 
+### 7.1. Все операции текущего Service layer
 
-## 7. Приём телеметрии
-
-```sequence-diagram
-typeface clean
-autoNumber on
-Transponder [icon: radio] > Location [icon: server]: RecordPosition(event_id,sequence,coords)
-Location > Redis [icon: redis]: Lua: dedup/order + current hash + mappings + GEO + last_seen
-alt [label: accepted new point] {
-  Location > Buffer [icon: layers]: non-blocking Add(position)
-  Location > Transponder: accepted
-  par [label: background history flush] {
-    Buffer > PostGIS [icon: postgresql]: CopyFrom(batch)
-  }
-}
-else [label: exact duplicate event_id] {
-  Location > Transponder: Duplicate=true
-}
-else [label: older/equal sequence, different event] {
-  Location > Transponder: ErrOutOfOrderPosition
-}
-```
-
-
-Exact duplicate `event_id` и нарушение порядка sequence — разные cases. Duplicate можно безопасно вернуть как already accepted, а старый sequence с другим event ID является ошибкой ordering.
-
-## 8. Буферизация истории
-
-History sink сделан best-effort относительно current Redis state:
-- handler быстро обновляет Redis;
-- point кладётся в bounded FIFO;
-- фоновый обработчик flushes full batches и остаток по interval;
-- SQL использует `pgx.CopyFrom`.
-
-Это снижает latency ingest path.
-
-Но у design есть осознанный trade-off: если buffer переполнен/CopyFrom падает, current position уже принята в Redis, а конкретный historical batch может потеряться. Это нужно мониторить отдельной метрикой.
-
-## 9. Обработка события потери сигнала
-
-```sequence-diagram
-typeface clean
-autoNumber on
-Scanner [icon: clock] > Redis [icon: redis]: find stale/offline candidates
-Scanner > Redis: Lua transition ONLINE→STALE / STALE→OFFLINE
-opt [label: transition to OFFLINE] {
-  Scanner > Redis: XADD BrigadeSignalLost into locations:events
-  Relay [icon: send] > Redis: XREADGROUP
-  Relay > Kafka [icon: kafka]: publish locations.events.v1
-  Kafka > Relay: ack
-  Relay > Redis: XACK + XDEL
-}
-```
-
-
-Location отличается от обычного PostgreSQL outbox:
-- state transition находится в Redis;
-- поэтому event durability привязана к Redis Stream;
-- relay удаляет Stream entry только после Kafka publish confirmation.
-
-Topic:
-
-```text
-locations.events.v1
-```
-
-В текущем коде туда отправляется **BrigadeSignalLost**, а не весь GPS stream.
-
-## 10. Семантика PostGIS
-
-Coordinates — WGS84 / SRID 4326.
-
-`geo_zones` хранит Polygon/MultiPolygon.
-
-Для boundary semantics важен выбор:
-- `ST_Contains` не считает boundary внутренней точкой;
-- `ST_Covers` считает.
-
-Developer docs рекомендуют `ST_Covers`, если граница должна считаться частью зоны.
-
-## 11. Ограничение текущей реализации Redis Sentinel
-
-Lua update затрагивает несколько Redis keys. Это нормально для single-master/Sentinel topology.
-
-При переходе на Redis Cluster keys могут попасть в разные hash slots, и multi-key Lua перестанет работать. Тогда понадобится hash-tag key design либо изменение atomicity model.
-
-## Полная бизнес-логика и инварианты
+| Операция | Назначение | Проверки | Изменения / эффекты |
+|---|---|---|---|
+| `RecordPosition` | Доменная операция | validation + authorization | изменение/чтение по service logic |
+| `GetCurrentLocation` | Чтение/выборка | ID/filter + access область доступа | только чтение |
+| `GetCurrentLocations` | Чтение/выборка | ID/filter + access область доступа | только чтение |
+| `ListPositionHistory` | Чтение/выборка | ID/filter + access область доступа | только чтение |
+| `FindNearbyBrigades` | Доменная операция | validation + authorization | изменение/чтение по service logic |
+| `DetectLostSignals` | Фоновая обработка | claim/due/текущее состояние | transition/event/retry |
+| `CreateGeoZone` | Создание сущности/факта | validation, auth, uniqueness/текущее состояние | локальная запись; история/outbox/derived effects где предусмотрено |
+| `UpdateGeoZone` | Изменение состояния | текущая сущность + auth + доменные проверки | UPDATE/история/outbox/derived effects |
+| `DeleteGeoZone` | Удаление/деактивация | auth + protective invariants | локальное удаление/изменение состояния + cleanup/event |
+| `ListGeoZones` | Чтение/выборка | ID/filter + access область доступа | только чтение |
+| `CheckPointInZones` | Проверка/вычисление | input/dependency validation | обычно read/compute |
 
 Location Service разделяет оперативное состояние и долговременную историю: Redis отвечает на «где Brigade сейчас?», PostgreSQL/PostGIS — на исторические и пространственные запросы.
 
@@ -319,8 +181,8 @@ Location Service разделяет оперативное состояние и
 1. `PositionInput.Validate` проверяет identifiers/coordinates.
 2. Repository `SaveCurrentLocation` атомарно применяет dedup/sequence и обновляет Redis state.
 3. Repository возвращает флаг `Duplicate`.
-4. Только новая позиция добавляется в history buffer.
-5. Ошибка history buffer является best-effort failure: уже сохранённая current position не откатывается.
+4. Только новая позиция добавляется в история buffer.
+5. Ошибка история buffer является best-effort failure: уже сохранённая текущий position не откатывается.
 
 Это сознательная приоритизация operational correctness для Dispatch.
 
@@ -372,21 +234,7 @@ ONLINE -> STALE -> OFFLINE
 3. Публикует в `locations.events.v1`.
 4. Только после успешной Kafka publication выполняет `XACK/XDEL`.
 
-```sequence-diagram
-typeface clean
-autoNumber on
-Device [icon: radio] > Location [icon: map-pin]: POST /v1/positions
-Location > Redis [icon: database]: dedup + sequence + latest + GEO
-Location > Buffer [icon: layers]: enqueue history
-Buffer --> PostGIS [icon: postgresql]: batch CopyFrom
-SignalMonitor [icon: activity] > Redis: scan last_seen
-alt [label: ONLINE -> OFFLINE] {
-  Redis > Redis: XADD locations:events
-  Relay [icon: repeat] > Redis: XREADGROUP
-  Relay > Kafka [icon: kafka]: locations.events.v1
-  Relay > Redis: XACK + XDEL
-}
-```
+[Диаграмма вынесена в отдельный `.eraserdiagram`; см. разделы 18–19.]
 
 ### Geo zones
 
@@ -403,41 +251,87 @@ alt [label: ONLINE -> OFFLINE] {
 ### Ключевые инварианты
 
 - старый sequence не перезаписывает новый;
-- duplicate event не создаёт вторую history row;
-- проблема history storage не отменяет current Redis state;
+- duplicate event не создаёт вторую история row;
+- проблема история storage не отменяет текущий Redis state;
 - stale/offline позиция не используется Dispatch как fresh;
 - lost-signal event создаётся на переходе, а не на каждом scan;
 - event не удаляется из Redis Stream до Kafka acknowledgement.
 
-## 12. Сценарии отказов
+## 8. Авторизация
+
+Geo zone mutate: admin/system_admin/dispatcher. Telemetry ingest может требовать transponder API key. gRPC read actor context приходит от Gateway.
+
+Gateway-auth не заменяет доменные проверки: владелецship, Department/Brigade область доступа и текущее состояние проверяются там, где сервис владеет моделью.
+
+## 9. Транзакционные границы
+
+Redis hot state обновляется атомарно; PostGIS история пишется отдельно batch worker-ом; lost-signal uses Redis Stream before Kafka.
+
+ACID заканчивается на локальном хранилище сервиса. gRPC/Kafka/S3/SMTP вызовы не являются частью PostgreSQL transaction.
+
+## 10. Конкурентный доступ
+
+`event_id` + monotonic `sequence` не позволяют duplicate/old event перезаписать текущее состояние.
+
+## 11. Идемпотентность
+
+Telemetry idempotency — event_id/sequence; Stream consumer group + stable event identity для relay.
+
+## 12. Kafka
+
+**Публикует:** `locations.events.v1` для lost-signal через Redis Stream relay.
+
+Основная телеметрия Kafka не использует.
+
+## 13. Фоновые обработчики
+
+History writer, partition manager, signal monitor, Redis Stream -> Kafka relay.
+
+## 14. Внешние зависимости
+
+Redis + Sentinel; PostgreSQL/PostGIS; Kafka; transponder clients.
+
+## 15. Работа при отказах
 
 - Redis unavailable: нельзя silently принять последнее состояние, если его негде сохранить; policy должна быть fail/recovery.
-- PostgreSQL unavailable: Текущее состояние может продолжить жить в Redis, но history degradation необходимо алертить.
+- PostgreSQL unavailable: Текущее состояние может продолжить жить в Redis, но история degradation необходимо алертить.
 - History buffer full: потеря historical point, но не оперативное состояние.
 - Kafka unavailable: событие потери сигналаs остаются в Redis Stream.
 - потребитель duplicate: event ID должен обеспечивать idempotency.
 - Clock skew device vs серверная часть можно видеть по `recorded_at` vs `received_at`.
 
-## 13. Связанные разделы
+## 16. Инварианты
 
-- [Dispatch](dispatch.md)
-- [Routing](routing.md)
-- [Brigade](brigade.md)
-- [Архитектура Redis](../data-platform/redis.md)
-- [Kafka architecture](../architecture/kafka-event-architecture.md)
+- old sequence не перезаписывает new;
+- duplicate не создаёт вторую история;
+- stale/offline не считается свежим для Dispatch;
+- Stream event удаляется после Kafka ack.
 
+## 17. Особые случаи
 
----
+`recorded_at` устройства != `received_at` платформы. Hot state приоритетнее история persistence для operational path.
 
-## Исходники диаграмм
+## 18. Sequence diagrams
 
-Эти же диаграммы сохранены отдельно в `.eraserdiagram`, чтобы их можно было редактировать как diagram-as-code:
+Eraser DSL не встраивается в Markdown fenced-code, потому что Git Sync показывает такой блок как обычный код. Используются отдельные `.eraserdiagram`:
 
 - [`location-architecture.eraserdiagram`](../diagrams/location-architecture.eraserdiagram)
-- [`location-erd.eraserdiagram`](../diagrams/location-erd.eraserdiagram)
+- [`location-business-logic.eraserdiagram`](../diagrams/location-business-logic.eraserdiagram)
 - [`location-sequence-2.eraserdiagram`](../diagrams/location-sequence-2.eraserdiagram)
 - [`location-sequence.eraserdiagram`](../diagrams/location-sequence.eraserdiagram)
 
-## Дополнительная схема бизнес-логики
+## 19. ERD
 
-- [`location-business-logic.eraserdiagram`](../diagrams/location-business-logic.eraserdiagram) — основная схема бизнес-процесса.
+- [`location-erd.eraserdiagram`](../diagrams/location-erd.eraserdiagram) — редактируемая ERD.
+
+Полный список таблиц, полей, ограничений и индексов остаётся в разделе 5.
+
+## 20. Известные ограничения реализации
+
+- History best-effort.
+- Static replica bootstrap после Sentinel failover требует hardening.
+- Redis не заменяет archive.
+
+---
+
+[К индексу сервисов](README.md) · [Индекс бизнес-логики](../reference/business-logic-index.md) · [Владение данными](../reference/data-владелецship.md)

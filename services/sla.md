@@ -1,9 +1,27 @@
-# SLA Service — Подробное устройство
+# SLA Service — подробная документация
 
-> **Источник истины:** `test` @ `b944502fd1fd72ad91ab7a8f06851d90e7a5c19e`. Страница сверена с текущими моделями, сервисной логикой, репозиториями данных, миграциями и фактической конфигурацией зависимостей при запуске.
+> **Источник истины:** `automatic_system`, ветка `test`, commit `b944502fd1fd72ad91ab7a8f06851d90e7a5c19e`. Страница построена по текущим models, service/repository, handlers, workers/consumers и migrations.
 
+## 1. Назначение сервиса
 
-## Структура исходного кода
+SLA Service отделяет **временные обязательства по ticket** от самого Ticket жизненный цикл.
+
+Ticket знает, что заявка `NEW/ASSIGNED/DONE`, а SLA знает:
+- когда должна быть реакция;
+- когда должно быть завершение;
+- какое правило применено;
+- был ли warning;
+- был ли breach.
+
+Это позволяет изменять SLA policies независимо от Ticket code.
+
+## 2. Границы ответственности
+
+**Владеет:** SLA rules, TicketSLA projection, warning/breach fзадержкуs, история, inbox/outbox.
+
+**Не владеет:** Ticket lifecycle.
+
+## 3. Внутреннее устройство
 
 Основные файлы, определяющие реализацию этого доменного контекста:
 
@@ -19,20 +37,19 @@ SLA_Service/
 
 Если старый README расходится с реализацией, приоритет имеют `models`, `src/core/service`, фактическое подключение зависимостей при запуске в `src/cmd/server` и `scheme`.
 
-## 1. Назначение и зона ответственности
+```text
+Handler / transport adapter
+        ↓
+Service / business rules
+        ↓
+Repository / ports
+        ↓
+DB / external systems
+```
 
-SLA Service отделяет **временные обязательства по ticket** от самого Ticket жизненный цикл.
+Handler отвечает за транспортные данные и actor metadata, Service — за бизнес-правила и orchestration, Repository — за атомарные операции хранилища.
 
-Ticket знает, что заявка `NEW/ASSIGNED/DONE`, а SLA знает:
-- когда должна быть реакция;
-- когда должно быть завершение;
-- какое правило применено;
-- был ли warning;
-- был ли breach.
-
-Это позволяет изменять SLA policies независимо от Ticket code.
-
-## 2. Входная и выходная модель
+## 4. Доменные сущности
 
 Input:
 
@@ -48,104 +65,21 @@ sla.events.v1
 
 Источник истины для SLA rules/state — PostgreSQL.
 
-## 3. Подбор правила
+## 5. База данных
 
-Rules могут иметь nullable dimensions:
-
-```text
-department_id
-category_id
-priority
-```
-
-NULL означает wildcard.
-
-Выбирается **наиболее специфичная active rule**. Conceptually:
-
-```text
-department + category + priority
-        >
-department + category
-        >
-department + priority
-        >
-category + priority
-        >
-single dimension
-        >
-global wildcard
-```
-
-Точная сортировка находится в repository/service query logic, но бизнес-смысл именно такой: чем больше dimensions совпало, тем более specific rule.
-
-## 4. Модель данных
-
-```entity-relationship-diagram
-notation crows-feet
-typeface clean
-sla_rules [icon: clock, color: blue] {
-  id uuid pk
-  name text
-  department_id uuid
-  category_id uuid
-  priority text
-  response_seconds bigint
-  resolution_seconds bigint
-  warning_percent int
-  active bool
-}
-ticket_slas [icon: timer, color: orange] {
-  id uuid pk
-  ticket_id uuid unique
-  rule_id uuid fk
-  department_id uuid
-  category_id uuid
-  priority text
-  status text
-  response_deadline timestamptz
-  resolution_deadline timestamptz
-  responded_at timestamptz
-  completed_at timestamptz
-  response_breached bool
-  resolution_breached bool
-  version int
-}
-sla_history [icon: history, color: gray] {
-  id uuid pk
-  ticket_sla_id uuid fk
-  ticket_id uuid
-  event_type text
-  details text
-  occurred_at timestamptz
-}
-ticket_event_inbox [icon: inbox, color: purple] {
-  event_id text pk
-  event_type text
-  ticket_id uuid
-  payload jsonb
-}
-outbox_events [icon: send, color: green] {
-  id uuid pk
-  aggregate_id uuid
-  event_type text
-  payload jsonb
-  status text
-}
-sla_rules.id < ticket_slas.rule_id
-ticket_slas.id < sla_history.ticket_sla_id
-```
+[Диаграмма вынесена в отдельный `.eraserdiagram`; см. разделы 18–19.]
 
 
 ### `sla_rules`
 
-Policy table. Rule может быть глобальным или scoped на department/category/priority.
+Policy table. Rule может быть глобальным или область доступаd на department/category/priority.
 
 | Поле | Тип | Ограничения / default | Зачем нужно |
 | --- | --- | --- | --- |
 | `id` | `UUID` | PK, gen_random_uuid() | Первичный ключ сущности. |
 | `name` | `TEXT` | NOT NULL | Человекочитаемое имя rule. |
-| `department_id` | `UUID` | NULL | Optional scope по department. |
-| `category_id` | `UUID` | NULL | Optional scope по категория Ticket. |
+| `department_id` | `UUID` | NULL | Optional область доступа по department. |
+| `category_id` | `UUID` | NULL | Optional область доступа по категория Ticket. |
 | `priority` | `TEXT` | NULL; CHECK | Optional priority `LOW\|MEDIUM\|HIGH\|EMERGENCY`. |
 | `response_seconds` | `BIGINT` | >0 | Максимальное время до реакции. |
 | `resolution_seconds` | `BIGINT` | >= response_seconds | Максимальное время до resolution. |
@@ -156,7 +90,7 @@ Policy table. Rule может быть глобальным или scoped на d
 
 **Индексы и типовые запросы**
 
-- Functional unique index через `COALESCE` запрещает две active rules с одинаковым scope.
+- Functional unique index через `COALESCE` запрещает две active rules с одинаковым область доступа.
 - Scope uniqueness считает NULL wildcard-значением.
 
 **Замечания**
@@ -170,7 +104,7 @@ Materialized SLA state для одного ticket.
 | Поле | Тип | Ограничения / default | Зачем нужно |
 | --- | --- | --- | --- |
 | `id` | `UUID` | PK | SLA aggregate ID. |
-| `ticket_id` | `UUID` | NOT NULL, UNIQUE | Один current SLA state на Ticket. |
+| `ticket_id` | `UUID` | NOT NULL, UNIQUE | Один текущий SLA state на Ticket. |
 | `rule_id` | `UUID` | FK → sla_rules | Rule, выбранная при расчёте. |
 | `department_id` | `UUID` | NOT NULL | Snapshot source ticket dimension. |
 | `category_id` | `UUID` | NOT NULL | Snapshot category. |
@@ -191,11 +125,11 @@ Materialized SLA state для одного ticket.
 **Индексы и типовые запросы**
 
 - `(status,response_deadline,resolution_deadline)` — deadline scanner.
-- `(department_id,created_at DESC)` — scoped administration/analytics.
+- `(department_id,created_at DESC)` — область доступаd administration/analytics.
 
 ### `sla_history`
 
-Append-style history SLA жизненный цикл.
+Append-style история SLA жизненный цикл.
 
 | Поле | Тип | Ограничения / default | Зачем нужно |
 | --- | --- | --- | --- |
@@ -245,111 +179,36 @@ SLA output events.
 
 - `sla_outbox_pending_idx(status,next_attempt_at,created_at)` — повторная попытка relay queue.
 
+### Почему модель сделана именно так
 
-## 5. Типы событий SLA
+Policy, текущее состояние, история, inbox и outbox разделены, чтобы event processing был идемпотентным и объяснимым.
 
-Модель в Go содержит:
+Логические UUID другого сервиса не превращаются в cross-service FK: такая целостность проверяется доменным вызовом, событием или reconciliation.
 
-```text
-CREATED
-RESPONSE_RECORDED
-RESPONSE_WARNING
-RESPONSE_BREACHED
-RESOLUTION_WARNING
-RESOLUTION_BREACHED
-RECALCULATED
-COMPLETED
-CANCELLED
-```
+## 6. Машины состояний
 
-Эти события формируют отдельный explainable timeline.
+TicketSLA: `ACTIVE -> COMPLETED|CANCELLED`; warnings/breaches — latch fзадержкуs, не отдельные status.
 
-## 6. Методы сервиса
+### Связанные flow-схемы
 
-| Метод | Назначение | Ключевая логика |
-| --- | --- | --- |
-| `CreateRule` | Создать SLA policy. | Validate response/resolution/warning/scope. |
-| `GetRule` | Получить rule. | Read-only. |
-| `UpdateRule` | Изменить policy. | Проверка invariants и conflict scope. |
-| `DeleteRule` | Деактивировать/удалить rule согласно repository semantics. | Нельзя разрушить уже созданные TicketSLA references. |
-| `ListRules` | Фильтры scope/priority/active. | Admin use. |
-| `GetTicketSLA` | Текущий SLA конкретного ticket. | Read current materialized state. |
-| `ListSLAs` | Фильтры department/status/breached. | Operational dashboards. |
-| `ListHistory` | Timeline SLA. | Audit/explanation. |
-| `Consume` | Применить Ticket event. | Inbox dedup + rule match + state transition + outbox. |
-| `CheckDeadlines` | Фоновый warning/breach scanner. | `FOR UPDATE SKIP LOCKED`, idempotent flags. |
+- [`sla-business-logic.eraserdiagram`](../diagrams/sla-business-logic.eraserdiagram)
 
+## 7. Полная бизнес-логика
 
-## 7. Обработка событий Ticket
+### 7.1. Все операции текущего Service layer
 
-```sequence-diagram
-typeface clean
-autoNumber on
-Kafka [icon: kafka] --> SLA [icon: clock]: tickets.events.v1
-SLA > PostgreSQL [icon: postgresql]: check ticket_event_inbox(event_id)
-alt [label: first delivery] {
-  SLA > SLA: map ticket event
-  SLA > PostgreSQL: select most-specific active rule
-  SLA > PostgreSQL: BEGIN
-  SLA > PostgreSQL: create/update ticket_slas
-  SLA > PostgreSQL: append sla_history
-  SLA > PostgreSQL: INSERT outbox event
-  SLA > PostgreSQL: INSERT inbox event
-  SLA > PostgreSQL: COMMIT
-  SLA --> Kafka: sla.events.v1 via outbox
-}
-else [label: duplicate] {
-  SLA > SLA: no-op
-}
-```
-
-
-Inbox и business update должны быть согласованы так, чтобы повторная доставка Kafka message не повторила warning/history/outbox side effects.
-
-## 8. Проверка дедлайнов
-
-```sequence-diagram
-typeface clean
-autoNumber on
-Scanner [icon: clock] > PostgreSQL [icon: postgresql]: lock due ACTIVE SLAs SKIP LOCKED
-loop [label: each due SLA] {
-  Scanner > Scanner: compute warning/breach transition
-  Scanner > PostgreSQL: update flags/version
-  Scanner > PostgreSQL: append sla_history
-  Scanner > PostgreSQL: создать событие в outbox
-}
-PostgreSQL > Scanner: commit
-Scanner --> Kafka [icon: kafka]: warning/breach events via relay
-```
-
-
-`FOR UPDATE SKIP LOCKED` позволяет запустить несколько SLA replicas/фоновые обработчики:
-- каждый lock-ит свою порцию due rows;
-- соседняя replica пропускает уже locked row;
-- нет global mutex;
-- горизонтальное масштабирование scanner-а остаётся безопасным.
-
-## 9. Флаги отправленных предупреждений
-
-Поля:
-- `response_warning_sent`;
-- `resolution_warning_sent`;
-- breach flags
-
-работают как **latches**. Даже если scanner проверит ту же overdue row много раз, domain event не должен публиковаться повторно.
-
-## 10. Семантика пересчёта
-
-Если Ticket priority/category/department изменились, SLA может пересчитать rule/deadlines. Такое изменение должно быть отражено `RECALCULATED` history event, а не silently rewrite past obligations.
-
-## 11. Почему дедлайны хранятся как абсолютные метки времени
-
-Хранение только `response_seconds` недостаточно. После выбора rule сохраняются `response_deadline`/`resolution_deadline`, потому что:
-- дальнейшее изменение policy не должно ретроактивно менять уже начатый SLA без явного recalculation;
-- scanner получает простой indexed time comparison;
-- audit может объяснить конкретный breach.
-
-## Полная бизнес-логика и инварианты
+| Операция | Назначение | Проверки | Изменения / эффекты |
+|---|---|---|---|
+| `CreateRule` | Создание сущности/факта | validation, auth, uniqueness/текущее состояние | локальная запись; история/outbox/derived effects где предусмотрено |
+| `GetRule` | Чтение/выборка | ID/filter + access область доступа | только чтение |
+| `UpdateRule` | Изменение состояния | текущая сущность + auth + доменные проверки | UPDATE/история/outbox/derived effects |
+| `DeleteRule` | Удаление/деактивация | auth + protective invariants | локальное удаление/изменение состояния + cleanup/event |
+| `ListRules` | Чтение/выборка | ID/filter + access область доступа | только чтение |
+| `GetTicketSLA` | Чтение/выборка | ID/filter + access область доступа | только чтение |
+| `ListSLAs` | Чтение/выборка | ID/filter + access область доступа | только чтение |
+| `ListHistory` | Чтение/выборка | ID/filter + access область доступа | только чтение |
+| `Consume` | Применение event | identity/type/payload | projection/inbox/read model |
+| `CheckDeadlines` | Проверка/вычисление | input/dependency validation | обычно read/compute |
 
 SLA Service строит собственную проекцию дедлайнов из Ticket events и не блокирует жизненный цикл Ticket синхронными вызовами.
 
@@ -367,7 +226,7 @@ SLA Service строит собственную проекцию дедлайн�
 3. `ticket_slas` загружается `FOR UPDATE`.
 4. Если SLA отсутствует и Rule найден — создаётся row.
 5. Deadlines = `TicketEvent.CreatedAt + rule duration`.
-6. Записывается history + outbox.
+6. Записывается история + outbox.
 
 ### Response
 
@@ -377,7 +236,7 @@ SLA Service строит собственную проекцию дедлайн�
 
 `ticket.completed` → `COMPLETED`, `completed_at`, расчёт resolution breach.
 
-`ticket.canceled` → `CANCELLED`, terminal timestamp; active scanner больше не должен обрабатывать эту SLA.
+`ticket.canceled` → `CANCELLED`, конечные timestamp; active scanner больше не должен обрабатывать эту SLA.
 
 ### Изменение правила
 
@@ -400,17 +259,7 @@ warning_at = created_at + (deadline-created_at) * warning_percent / 100
 
 Каждый warning/breach пишет `sla_history` и outbox в той же transaction.
 
-```sequence-diagram
-typeface clean
-autoNumber on
-Kafka [icon: kafka] > SLA [icon: timer]: ticket event
-SLA > PostgreSQL [icon: postgresql]: inbox dedup
-SLA > PostgreSQL: MatchRule + ticket_sla FOR UPDATE
-SLA > PostgreSQL: history + outbox
-Scanner [icon: clock] > PostgreSQL: ACTIVE FOR UPDATE SKIP LOCKED
-Scanner > PostgreSQL: warning/breach latch
-SLA --> Kafka: sla.events.v1
-```
+[Диаграмма вынесена в отдельный `.eraserdiagram`; см. разделы 18–19.]
 
 ### Ключевые инварианты
 
@@ -421,35 +270,82 @@ SLA --> Kafka: sla.events.v1
 - один warning каждого типа отправляется максимум один раз;
 - rule выбирается по максимальной специфичности;
 - recalculation сохраняет исходную временную базу;
-- history и outbox атомарны относительно SLA transaction.
+- история и outbox атомарны относительно SLA transaction.
 
-## 12. Сценарии отказов
+## 8. Авторизация
+
+Rule create/update/delete — admin. Read SLA/история — staff admin/dispatcher/worker. Consume/scanner — internal.
+
+Gateway-auth не заменяет доменные проверки: владелецship, Department/Brigade область доступа и текущее состояние проверяются там, где сервис владеет моделью.
+
+## 9. Транзакционные границы
+
+ApplyEvent: inbox + TicketSLA + история + outbox в одной transaction. CheckDeadlines uses transaction + row locks.
+
+ACID заканчивается на локальном хранилище сервиса. gRPC/Kafka/S3/SMTP вызовы не являются частью PostgreSQL transaction.
+
+## 10. Конкурентный доступ
+
+`FOR UPDATE`/`SKIP LOCKED` распределяют scanner между replicas; inbox PK дедуплицирует events.
+
+## 11. Идемпотентность
+
+Event ID inbox + warning/breach latch fзадержкуs.
+
+## 12. Kafka
+
+**Публикует:** `sla.events.v1`.
+
+**Получает:** `tickets.events.v1`, применяет через inbox.
+
+## 13. Фоновые обработчики
+
+Ticket consumer, outbox relay, deadline scanner.
+
+## 14. Внешние зависимости
+
+PostgreSQL; Kafka.
+
+## 15. Работа при отказах
 
 - Kafka duplicate → inbox no-op.
 - Scanner crashes after lock → transaction rollback/lock release.
 - Kafka unavailable → SLA state commits + outbox повторная попытка.
-- No matching custom rule → seeded defaults обеспечивают fallback для priorities.
+- No matching custom rule → seeded defaults обеспечивают резервное значение для priorities.
 - Clock correctness важна: cluster nodes должны иметь sane time synchronization.
 - Rule deletion не должна orphan `ticket_slas.rule_id`.
 
-## 13. Связанные разделы
+## 16. Инварианты
 
-- [Ticket](ticket.md)
-- [Notification](notification.md)
-- [Analytics](analytics.md)
-- [Kafka architecture](../architecture/kafka-event-architecture.md)
+- event один раз;
+- first response не переписывается;
+- warning каждого типа один раз;
+- конечные SLA не сканируется.
 
+## 17. Особые случаи
 
----
+NULL rule dimension = wildcard; выигрывает наиболее специфичное rule. Recalculation сохраняет исходную временную базу.
 
-## Исходники диаграмм
+## 18. Sequence diagrams
 
-Эти же диаграммы сохранены отдельно в `.eraserdiagram`, чтобы их можно было редактировать как diagram-as-code:
+Eraser DSL не встраивается в Markdown fenced-code, потому что Git Sync показывает такой блок как обычный код. Используются отдельные `.eraserdiagram`:
 
-- [`sla-erd.eraserdiagram`](../diagrams/sla-erd.eraserdiagram)
+- [`sla-business-logic.eraserdiagram`](../diagrams/sla-business-logic.eraserdiagram)
 - [`sla-sequence-2.eraserdiagram`](../diagrams/sla-sequence-2.eraserdiagram)
 - [`sla-sequence.eraserdiagram`](../diagrams/sla-sequence.eraserdiagram)
 
-## Дополнительная схема бизнес-логики
+## 19. ERD
 
-- [`sla-business-logic.eraserdiagram`](../diagrams/sla-business-logic.eraserdiagram) — основная схема бизнес-процесса.
+- [`sla-erd.eraserdiagram`](../diagrams/sla-erd.eraserdiagram) — редактируемая ERD.
+
+Полный список таблиц, полей, ограничений и индексов остаётся в разделе 5.
+
+## 20. Известные ограничения реализации
+
+- Analytics dimension filters требуют dimensions в SLA events.
+- На огромной таблице scanner нужно сузить due-index/query.
+- Product semantics recalculation breached SLA требует фиксации.
+
+---
+
+[К индексу сервисов](README.md) · [Индекс бизнес-логики](../reference/business-logic-index.md) · [Владение данными](../reference/data-владелецship.md)

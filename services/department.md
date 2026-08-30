@@ -1,25 +1,8 @@
-# Department Service — Подробное устройство
+# Department Service — подробная документация
 
-> **Источник истины:** `test` @ `b944502fd1fd72ad91ab7a8f06851d90e7a5c19e`. Страница сверена с текущими моделями, сервисной логикой, репозиториями данных, миграциями и фактической конфигурацией зависимостей при запуске.
+> **Источник истины:** `automatic_system`, ветка `test`, commit `b944502fd1fd72ad91ab7a8f06851d90e7a5c19e`. Страница построена по текущим models, service/repository, handlers, workers/consumers и migrations.
 
-
-## Структура исходного кода
-
-Основные файлы, определяющие реализацию этого доменного контекста:
-
-```text
-Department_Service/
-├── models/                 доменные структуры, enum и входные/выходные DTO
-├── src/core/service/       бизнес- и прикладная логика
-├── src/core/repository/    запросы к хранилищу и транзакционные операции
-├── src/core/handler/       преобразование gRPC-транспорта (если выделен отдельной папкой)
-├── src/cmd/server/         инициализация, зависимости, фоновые обработчики/потребители
-└── scheme/                 SQL/ClickHouse migrations
-```
-
-Если старый README расходится с реализацией, приоритет имеют `models`, `src/core/service`, фактическое подключение зависимостей при запуске в `src/cmd/server` и `scheme`.
-
-## 1. Назначение и зона ответственности
+## 1. Назначение сервиса
 
 Department Service — небольшой, но архитектурно важный доменный контекст. Он является **единственным владельцем справочника departments**. Остальные сервисы хранят `department_id` как UUID и не создают cross-database FK.
 
@@ -36,21 +19,41 @@ Ticket.tickets.department_id         -- logical -->
 Department.departments.id
 ```
 
-## 2. Внутреннее устройство
+## 2. Границы ответственности
+
+**Владеет:** Department registry и lifecycle.
+
+**Не владеет:** Profile/Brigade/Ticket; `department_id` в них — логическая ссылка.
+
+## 3. Внутреннее устройство
+
+Основные файлы, определяющие реализацию этого доменного контекста:
 
 ```text
-gRPC handler
-   ↓
-DepartmentService
-   ↓
-Repository / idempotency / outbox
-   ↓
-PostgreSQL
+Department_Service/
+├── models/                 доменные структуры, enum и входные/выходные DTO
+├── src/core/service/       бизнес- и прикладная логика
+├── src/core/repository/    запросы к хранилищу и транзакционные операции
+├── src/core/handler/       преобразование gRPC-транспорта (если выделен отдельной папкой)
+├── src/cmd/server/         инициализация, зависимости, фоновые обработчики/потребители
+└── scheme/                 SQL/ClickHouse migrations
 ```
 
-Сервис не должен знать о внутренних таблицах Profile/Brigade/Ticket.
+Если старый README расходится с реализацией, приоритет имеют `models`, `src/core/service`, фактическое подключение зависимостей при запуске в `src/cmd/server` и `scheme`.
 
-## 3. Доменная модель
+```text
+Handler / transport adapter
+        ↓
+Service / business rules
+        ↓
+Repository / ports
+        ↓
+DB / external systems
+```
+
+Handler отвечает за транспортные данные и actor metadata, Service — за бизнес-правила и orchestration, Repository — за атомарные операции хранилища.
+
+## 4. Доменные сущности
 
 `Department`:
 - `ID`;
@@ -68,36 +71,9 @@ ACTIVE/INACTIVE -> ARCHIVED
 
 `ARCHIVED` означает, что department нельзя использовать для новых operational links. Старые данные в других сервисах сохраняются.
 
-## 4. Модель данных
+## 5. База данных
 
-```entity-relationship-diagram
-notation crows-feet
-typeface clean
-departments [icon: building, color: blue] {
-  id uuid pk
-  name varchar unique
-  description text
-  status varchar
-  created_at timestamp
-  updated_at timestamp
-}
-outbox_events [icon: send, color: green] {
-  id uuid pk
-  aggregate_id uuid
-  event_type varchar
-  payload jsonb
-  status varchar
-  attempts int
-}
-idempotency_keys [icon: key-round, color: orange] {
-  id uuid pk
-  actor_key varchar
-  operation varchar
-  idempotency_key varchar
-  request_hash varchar
-  status varchar
-}
-```
+[Диаграмма вынесена в отдельный `.eraserdiagram`; см. разделы 18–19.]
 
 
 ### `departments`
@@ -157,75 +133,31 @@ Transactional Outbox для `departments.events.v1`.
 | `updated_at` | `TIMESTAMP` | default now() | Время последнего изменения записи. |
 | `expires_at` | `TIMESTAMP` | default +24h | Время истечения срока действия записи/токена/резерва. |
 
+### Почему модель сделана именно так
 
-## 5. Методы сервиса
+Справочник остаётся самостоятельным bounded context; outbox/idempotency отделены от основной таблицы.
 
-| Метод | Назначение | Правила |
-| --- | --- | --- |
-| `CreateDepartment` | Создаёт department. | Требует admin; новый department operationally ACTIVE по default. |
-| `GetDepartmentByID` | Read-only lookup по UUID. | Используется также Profile/Brigade для validation. |
-| `ListDepartments` | Фильтрация, pagination, sorting. | Фильтры по status/time; total count. |
-| `UpdateDepartment` | Patch update name/description/status. | Admin-only; обновляются только переданные поля. |
-| `DeleteDepartment` | Удаление/архивация согласно repository semantics. | Не должно ломать logical references в других сервисах. |
+Логические UUID другого сервиса не превращаются в cross-service FK: такая целостность проверяется доменным вызовом, событием или reconciliation.
 
+## 6. Машины состояний
 
-## 6. Процесс создания
+`ACTIVE`, `INACTIVE`, `ARCHIVED`. Новые critical bindings должны использовать ACTIVE; ARCHIVED — конечные administrative state.
 
-```sequence-diagram
-typeface clean
-autoNumber on
-Admin [icon: user] > Gateway [icon: gateway]: POST /departments/create
-Gateway > Department [icon: server]: CreateDepartment(name,description,roles)
-Department > Department: require admin + validate input
-Department > PostgreSQL [icon: postgresql]: BEGIN
-Department > PostgreSQL: INSERT department
-Department > PostgreSQL: INSERT outbox event
-Department > PostgreSQL: COMMIT
-Department > Gateway: Department
-Department --> Kafka [icon: kafka]: departments.events.v1 via relay
-```
+### Связанные flow-схемы
 
+- [`department-business-logic.eraserdiagram`](../diagrams/department-business-logic.eraserdiagram)
 
-## 7. Зачем это нужно no внешние ключи между базами разных сервисов
+## 7. Полная бизнес-логика
 
-Если Profile DB имел бы FK на Department DB, это связало бы:
-- availability databases;
-- migration order;
-- backup/restore жизненный цикл;
-- scaling/failover;
-- владение данными.
+### 7.1. Все операции текущего Service layer
 
-Текущая модель вместо этого использует synchronous validation (`GetDepartmentByID`) либо в будущем может перейти на локальная проекция.
-
-## 8. События
-
-Department публикует domain changes в:
-
-```text
-departments.events.v1
-```
-
-через outbox. потребители могут строить проекция и уйти от direct lookup для read-heavy paths.
-
-## 9. эксплуатационных задач
-
-- `name` unique — rename является domain-significant operation.
-- Архивация предпочтительнее физического удаления.
-- При архивировании department связанные work profiles/brigades/tickets автоматически не исчезают: это отдельные доменные контексты.
-- Массовая деактивация зависимых сущностей должна оформляться отдельным workflow/saga, а не SQL cascade между сервисами.
-- Outbox lag должен мониториться как integration health.
-
-## 10. Related
-
-- [Profile Service](profile.md)
-- [Brigade Service](brigade.md)
-- [Ticket Service](ticket.md)
-- [Kafka architecture](../architecture/kafka-event-architecture.md)
-
-
----
-
-## Полная бизнес-логика и инварианты
+| Операция | Назначение | Проверки | Изменения / эффекты |
+|---|---|---|---|
+| `CreateDepartment` | Создание сущности/факта | validation, auth, uniqueness/текущее состояние | локальная запись; история/outbox/derived effects где предусмотрено |
+| `GetDepartmentByID` | Чтение/выборка | ID/filter + access область доступа | только чтение |
+| `ListDepartments` | Чтение/выборка | ID/filter + access область доступа | только чтение |
+| `UpdateDepartment` | Изменение состояния | текущая сущность + auth + доменные проверки | UPDATE/история/outbox/derived effects |
+| `DeleteDepartment` | Удаление/деактивация | auth + protective invariants | локальное удаление/изменение состояния + cleanup/event |
 
 Department Service — источник истины для организационной структуры, которую используют Profile, Brigade, Ticket и другие домены.
 
@@ -248,15 +180,7 @@ Department Service — источник истины для организаци
 
 `GetDepartmentByID`/`ListDepartments` — read operations и используются в том числе другими сервисами для authoritative validation.
 
-```sequence-diagram
-typeface clean
-autoNumber on
-Admin [icon: user-check] > Department [icon: building]: create/update/delete
-Department > PostgreSQL [icon: postgresql]: transaction + outbox
-Department --> Kafka [icon: kafka]: departments.events.v1
-Profile [icon: user] > Department: EnsureDepartmentActive
-Brigade [icon: users] > Department: GetDepartmentByID
-```
+[Диаграмма вынесена в отдельный `.eraserdiagram`; см. разделы 18–19.]
 
 ### Межсервисная целостность
 
@@ -280,13 +204,72 @@ Create/update/delete используют idempotency records: повтор се
 - локальная DB transaction Department не распространяется на БД других сервисов;
 - событие публикуется через outbox после локального commit.
 
-## Исходники диаграмм
+## 8. Авторизация
 
-Эти же диаграммы сохранены отдельно в `.eraserdiagram`, чтобы их можно было редактировать как diagram-as-code:
+Create/Update/Delete разрешены `admin` или `dispatcher` (`hasPrivilegedRole`). Read methods используются и другими сервисами для validation.
 
-- [`department-erd.eraserdiagram`](../diagrams/department-erd.eraserdiagram)
+Gateway-auth не заменяет доменные проверки: владелецship, Department/Brigade область доступа и текущее состояние проверяются там, где сервис владеет моделью.
+
+## 9. Транзакционные границы
+
+Department + outbox фиксируются локально; никакой общей transaction с Profile/Brigade нет.
+
+ACID заканчивается на локальном хранилище сервиса. gRPC/Kafka/S3/SMTP вызовы не являются частью PostgreSQL transaction.
+
+## 10. Конкурентный доступ
+
+Unique constraints + idempotency защищают create/update. Cross-service consumers переносят eventual задержку.
+
+## 11. Идемпотентность
+
+Write-команды используют idempotency infrastructure.
+
+## 12. Kafka
+
+**Публикует:** `departments.events.v1` через outbox.
+
+**Получает:** business consumers нет.
+
+## 13. Фоновые обработчики
+
+Outbox relay.
+
+## 14. Внешние зависимости
+
+PostgreSQL.
+
+## 15. Работа при отказах
+
+Failure paths сложных операций разобраны в разделе 7. Общий принцип: частичный внешний побочный эффект нельзя маскировать под одну несуществующую distributed transaction.
+
+## 16. Инварианты
+
+- Department identity уникален;
+- неактивный Department не принимается в новых critical links;
+- история references не каскадно удаляются из других сервисов.
+
+## 17. Особые случаи
+
+Historical rows могут продолжать ссылаться на INACTIVE/ARCHIVED Department.
+
+## 18. Sequence diagrams
+
+Eraser DSL не встраивается в Markdown fenced-code, потому что Git Sync показывает такой блок как обычный код. Используются отдельные `.eraserdiagram`:
+
+- [`department-business-logic.eraserdiagram`](../diagrams/department-business-logic.eraserdiagram)
 - [`department-sequence.eraserdiagram`](../diagrams/department-sequence.eraserdiagram)
 
-## Дополнительная схема бизнес-логики
+## 19. ERD
 
-- [`department-business-logic.eraserdiagram`](../diagrams/department-business-logic.eraserdiagram) — основная схема бизнес-процесса.
+- [`department-erd.eraserdiagram`](../diagrams/department-erd.eraserdiagram) — редактируемая ERD.
+
+Полный список таблиц, полей, ограничений и индексов остаётся в разделе 5.
+
+## 20. Известные ограничения реализации
+
+- Нет cross-service FK; integrity — доменная.
+- Archive semantics должны быть совместимы с historical references.
+
+---
+
+[К индексу сервисов](README.md) · [Индекс бизнес-логики](../reference/business-logic-index.md) · [Владение данными](../reference/data-владелецship.md)
