@@ -1,12 +1,12 @@
 # Отказоустойчивость и высокая доступность
 
-> **Источник истины:** ветка `test`, commit `b944502fd1fd72ad91ab7a8f06851d90e7a5c19e`. Документация сверена с текущим кодом и манифестами Kubernetes.
+> **Источник истины:** ветка `test`, фиксация `b944502fd1fd72ad91ab7a8f06851d90e7a5c19e`. Документация сверена с текущим кодом и манифестами Kubernetes.
 
 ## Высокая доступность
 
 ## API Gateway
 
-Production:
+продакшен:
 
 ```text
 replicas = 2
@@ -40,7 +40,7 @@ PDB:
 minAvailable: 1
 ```
 
-Распределение pods по топологии:
+Распределение поды по топологии:
 
 ```text
 topologyKey: kubernetes.io/hostname
@@ -49,11 +49,11 @@ maxSkew: 1
 
 ## Остальные прикладные сервисы
 
-Prod overlay не задаёт аналогичный HPA/PDB baseline для всех серверная часть services.
+продакшен overlay не задаёт аналогичный HPA/PDB базовый набор для всех серверная часть сервисы.
 
-Они наследуют базовое количество replicas.
+Они наследуют базовое количество реплики.
 
-То есть текущая HA-конфигурация stateless-сервисов наиболее полно реализован для API Gateway.
+То есть текущая HA-конфигурация без состояния-сервисов наиболее полно реализован для API Gateway.
 
 ## Kafka
 
@@ -63,17 +63,17 @@ RF=3
 min ISR=2
 ```
 
-Production добавляет Kafka PDB.
+продакшен добавляет Kafka PDB.
 
 ## Redis
 
-Location Redis использует replication + Sentinel.
+Location Redis использует репликация + Sentinel.
 
-Production добавляет PDB для кворум Sentinel.
+продакшен добавляет PDB для кворум Sentinel.
 
 ## PostgreSQL
 
-Platform:
+платформа:
 
 ```text
 Patroni x3
@@ -95,7 +95,7 @@ Worker Group 2 x2
 
 ## Связанные разделы
 
-- [PostgreSQL Platform](../data-platform/postgresql-platform.md)
-- [Ticket Citus Cluster](../data-platform/ticket-citus.md)
+- [PostgreSQL платформа](../data-platform/postgresql-platform.md)
+- [Ticket Citus кластер](../data-platform/ticket-citus.md)
 - [Резервное копирование и восстановление](../data-platform/backup-recovery.md)
 - [Suggested SLOs](../operations/slos.md)

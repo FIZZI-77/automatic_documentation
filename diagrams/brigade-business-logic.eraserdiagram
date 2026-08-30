@@ -1,9 +1,9 @@
 sequence-diagram
 typeface clean
 autoNumber on
-Dispatcher [icon: user] > Brigade [icon: users]: AddBrigadeMember
+Dispatcher [icon: user] > Brigade [icon: users]: Добавить участника бригады
 Brigade > Profile [icon: user]: CheckProfileCanJoinBrigade
-Profile > Brigade: allowed + work profile
+Profile > Brigade: разрешено + рабочий профиль
 Brigade > Profile: ListEffectiveSkills
-Brigade > PostgreSQL [icon: postgresql]: membership + skill projection + history
+Brigade > PostgreSQL [icon: postgresql]: членство + проекция навыков + история
 Dispatch [icon: git-branch] > Brigade: CheckBrigadeCanHandleTicket

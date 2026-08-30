@@ -4,7 +4,7 @@ autoNumber on
 Kafka [icon: kafka] --> SLA [icon: clock]: tickets.events.v1
 SLA > PostgreSQL [icon: postgresql]: check ticket_event_inbox(event_id)
 alt [label: first delivery] {
-  SLA > SLA: map ticket event
+  SLA > SLA: map событие Ticket
   SLA > PostgreSQL: select most-specific active rule
   SLA > PostgreSQL: BEGIN
   SLA > PostgreSQL: create/update ticket_slas
@@ -12,7 +12,7 @@ alt [label: first delivery] {
   SLA > PostgreSQL: INSERT outbox event
   SLA > PostgreSQL: INSERT inbox event
   SLA > PostgreSQL: COMMIT
-  SLA --> Kafka: sla.events.v1 via outbox
+  SLA --> Kafka: sla.events.v1 через outbox
 }
 else [label: duplicate] {
   SLA > SLA: no-op

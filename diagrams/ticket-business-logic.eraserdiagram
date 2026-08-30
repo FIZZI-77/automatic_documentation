@@ -1,8 +1,8 @@
 sequence-diagram
 typeface clean
 autoNumber on
-User [icon: user] > Ticket [icon: ticket]: CreateTicket
-Ticket > PostgreSQL [icon: postgresql]: ticket + history + outbox
+User [icon: user] > Ticket [icon: ticket]: Создать Ticket
+Ticket > PostgreSQL [icon: postgresql]: Ticket + история + outbox
 Dispatch [icon: git-branch] > Ticket: AssignBrigade
 Worker [icon: user] > Ticket: IN_PROGRESS / Complete own brigade ticket
 Ticket --> Kafka [icon: kafka]: tickets.events.v1

@@ -1,16 +1,16 @@
 # Резервное копирование и восстановление
 
-> **Источник истины:** ветка `test`, commit `b944502fd1fd72ad91ab7a8f06851d90e7a5c19e`. Документация сверена с текущим кодом и манифестами Kubernetes.
+> **Источник истины:** ветка `test`, фиксация `b944502fd1fd72ad91ab7a8f06851d90e7a5c19e`. Документация сверена с текущим кодом и манифестами Kubernetes.
 
 ## Резервное копирование и восстановление PostgreSQL
 
-PostgreSQL HA image использует:
+PostgreSQL HA образ использует:
 
 ```text
 pgBackRest
 ```
 
-Repository:
+репозиторий данных:
 
 ```text
 S3 / MinIO
@@ -23,11 +23,11 @@ postgres-backups
 ```
 
 Features:
-- zstd compression;
+- zstd сжатие;
 - асинхронное архивирование WAL;
 - настройки срока хранения.
 
-Platform backup CronJob:
+платформа backup CronJob:
 
 ```text
 17 1 * * *
@@ -57,6 +57,6 @@ Forbid
 
 ## Связанные разделы
 
-- [PostgreSQL Platform](postgresql-platform.md)
-- [Ticket Citus Cluster](ticket-citus.md)
-- [Production Hardening](../operations/production-hardening.md)
+- [PostgreSQL платформа](postgresql-platform.md)
+- [Ticket Citus кластер](ticket-citus.md)
+- [усиление продакшен-конфигурации](../operations/production-hardening.md)

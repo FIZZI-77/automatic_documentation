@@ -1,9 +1,9 @@
 sequence-diagram
 typeface clean
 autoNumber on
-Kafka [icon: kafka] > Notification [icon: bell]: user-facing event
-Notification > PostgreSQL [icon: postgresql]: inbox + recipients + notifications + deliveries
-Notification --> Redis [icon: database]: best-effort live publish
-Worker [icon: repeat] > PostgreSQL: ClaimDelivery SKIP LOCKED
+Kafka [icon: kafka] > Notification [icon: bell]: пользовательское событие
+Notification > PostgreSQL [icon: postgresql]: inbox + получатели + уведомления + доставки
+Notification --> Redis [icon: database]: оперативная публикация без гарантии доставки
+Worker [icon: repeat] > PostgreSQL: захват доставки через SKIP LOCKED
 Worker > Provider [icon: send]: EMAIL / PUSH / IN_APP
 Worker > PostgreSQL: SENT / FAILED / DEAD

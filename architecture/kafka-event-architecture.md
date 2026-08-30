@@ -1,6 +1,6 @@
 # Kafka и событийная архитектура
 
-> **Источник истины:** ветка `test`, commit `b944502fd1fd72ad91ab7a8f06851d90e7a5c19e`. Документация сверена с текущим кодом и манифестами Kubernetes.
+> **Источник истины:** ветка `test`, фиксация `b944502fd1fd72ad91ab7a8f06851d90e7a5c19e`. Документация сверена с текущим кодом и манифестами Kubernetes.
 
 ## Архитектура Kafka
 
@@ -18,7 +18,7 @@ Topology:
 3 brokers/controllers
 ```
 
-Broker defaults:
+брокер defaults:
 
 ```text
 default replication factor = 3
@@ -27,7 +27,7 @@ offsets replication factor = 3
 transaction state log replication factor = 3
 ```
 
-Основные domain topics:
+Основные домен topics:
 
 ```text
 auth.events.v1
@@ -43,14 +43,14 @@ reports.events.v1
 assets.events.v1
 ```
 
-Integration/configuration также содержит:
+интеграция/конфигурация также содержит:
 
 ```text
 dispatch.events.v1
 files.events.v1
 ```
 
-но active производители текущим кодом не подтверждены.
+но активный производители текущим кодом не подтверждены.
 
 повторная попытка/DLQ создаются для:
 
@@ -84,22 +84,22 @@ Asset
 
 ## Активные и настроенные потребители
 
-| потребитель | Topics / source |
+| потребитель | topics / источник |
 |---|---|
 | Brigade | profiles, routing, tickets |
 | Routing | tickets |
 | Ticket | routing, reports |
 | SLA | tickets |
 | Report | tickets |
-| Notification | configured domain set |
-| Analytics | `KAFKA_TOPICS` |
-| Audit | `KAFKA_TOPICS` |
+| Notification | настроен домен набор |
+| аналитика | `KAFKA_TOPICS` |
+| аудит | `KAFKA_TOPICS` |
 
 ---
 
-## Транзакционный Outbox
+## Транзакционный outbox
 
-Основной event publication pattern:
+Основной событие publication pattern:
 
 ```text
 BEGIN
@@ -124,17 +124,17 @@ Transactional Outbox подтверждён для:
 - Report;
 - Asset.
 
-Это устраняет классический dual-write между PostgreSQL commit и Kafka publish.
+Это устраняет классический двойная запись между PostgreSQL фиксация и Kafka publish.
 
-Location использует другой durable relay:
+Location использует другой надёжно сохраняемый relay:
 
 ```text
 Redis Stream -> Kafka
 ```
 
-для событие потери сигналаs.
+для событие потери сигнала.
 
-File Текущая реализация Kafka/outbox не использует.
+файл Текущая реализация Kafka/outbox не использует.
 
 ---
 

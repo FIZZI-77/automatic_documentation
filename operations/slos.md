@@ -1,46 +1,46 @@
 # Рекомендуемые области SLO
 
-> **Источник истины:** ветка `test`, commit `b944502fd1fd72ad91ab7a8f06851d90e7a5c19e`. Документация сверена с текущим кодом и манифестами Kubernetes.
+> **Источник истины:** ветка `test`, фиксация `b944502fd1fd72ad91ab7a8f06851d90e7a5c19e`. Документация сверена с текущим кодом и манифестами Kubernetes.
 
 ## Рекомендуемые области SLO
 
 ## API Gateway
-- availability;
-- p95/p99 latency;
+- доступность;
+- p95/p99 задержка;
 - 5xx rate;
 - gRPC upstream error rate.
 
 ## Dispatch
-- Preview latency;
-- reservation success;
-- AutoDispatch success;
-- Компенсация count.
+- Preview задержка;
+- reservation успешность;
+- AutoDispatch успешность;
+- Компенсация количество.
 
 ## Location
-- телеметрия ingestion success;
-- freshness ratio;
-- stale/offline brigade ratio;
-- lost-signal detection delay.
+- телеметрия ingestion успешность;
+- актуальность доля;
+- stale/offline brigade доля;
+- потеря сигнала обнаружение задержка.
 
 ## Kafka
 - потребитель lag;
-- under-replicated partitions;
+- недореплицированные партиции;
 - ISR;
-- outbox backlog;
+- outbox накопившаяся очередь;
 - DLQ rate.
 
 ## PostgreSQL
-- leader availability;
-- replication lag;
+- лидер доступность;
+- репликация lag;
 - PgBouncer saturation;
-- slow queries;
-- backup age.
+- slow запросы;
+- backup возраст.
 
 ## Notification
-- delivery success;
-- повторная попытка backlog;
-- DEAD delivery count;
-- active WebSocket sessions.
+- доставка успешность;
+- повторная попытка накопившаяся очередь;
+- DEAD доставка количество;
+- активный WebSocket сессии.
 
 ---
 

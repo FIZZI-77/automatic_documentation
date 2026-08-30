@@ -1,9 +1,9 @@
-# Automatic System — Production-архитектура и документация
+# Automatic System — Продакшен-архитектура и документация
 
 > Документ подготовлен для размещения в **Eraser** рядом с итоговой Kubernetes architecture diagram.  
 > Источник истины: ветка `test` репозитория `FIZZI-77/automatic_system`.  
 > Сверено с application bootstrap, API Gateway Маршруты, Kafka фоновые обработчики/outbox, `docker-compose.yml`, `runtime.env.example`, `k8s/base`, `k8s/overlays/prod`, `k8s/mesh`, observability и CI/CD.  
-> Commit, использованный при разборе: `b944502fd1fd72ad91ab7a8f06851d90e7a5c19e`.
+> коммит, использованный при разборе: `b944502fd1fd72ad91ab7a8f06851d90e7a5c19e`.
 
 ---
 
@@ -13,9 +13,9 @@ Automatic System — распределённая микросервисная �
 
 Основная серверная часть написана на **Go**. Внешний API предоставляется через **API Gateway**, принимающий HTTP/REST и вызывающий внутренние **gRPC/Protobuf** сервисы.
 
-Production-архитектура разделена на две принципиальные области:
+Продакшен-архитектура разделена на две принципиальные области:
 
-- **Сетка прикладных сервисов** — Frontend, API Gateway и Go-сервисы без локального состояния с sidecar-контейнерами Istio и STRICT mTLS.
+- **Сетка прикладных сервисов** — Frontend, API Gateway и Go-сервисы без локального состояния с sidecar-контейнерами Istio и строгий mTLS.
 - **Инфраструктура с состоянием** — PostgreSQL/Patroni, Citus, PgBouncer, Kafka KRaft, Redis, MinIO, ClickHouse и Valhalla. Компоненты с состоянием намеренно находятся вне Istio mesh.
 
 Система сочетает:
@@ -76,7 +76,7 @@ Production overlay включает:
 istio-injection=enabled
 ```
 
-для пространства имён, после чего stateful Deployments/StatefulSets явно патчатся:
+для пространства имён, после чего с состоянием Deployments/StatefulSets явно патчатся:
 
 ```text
 sidecar.istio.io/inject=false
@@ -118,7 +118,7 @@ Browser -> ingress использует TLS и HTTP/2 через ALPN.
 Ingress -> API Gateway использует h2c.  
 Ingress -> Frontend остаётся HTTP/1.1.
 
-Важно: `k8s/overlays/prod/kustomization.yaml` включает mesh policies, но **не включает `k8s/mesh/ingress` напрямую**. Поэтому Istio installation и настройка ingress являются отдельным отдельный шаг развёртывания платформы.
+Важно: `k8s/overlays/prod/kustomization.yaml` включает mesh политики, но **не включает `k8s/mesh/ingress` напрямую**. Поэтому Istio установка и настройка ingress являются отдельным отдельный шаг развёртывания платформы.
 
 ---
 
@@ -151,7 +151,7 @@ Gateway поддерживает HTTP/1.1 и h2c.
 
 ## gRPC-клиенты
 
-| Service | Port |
+| Service | порт |
 |---|---:|
 | Auth | 50051 |
 | Ticket | 50052 |
@@ -169,11 +169,11 @@ Gateway поддерживает HTTP/1.1 и h2c.
 | Report | 50064 |
 | Asset | 50065 |
 
-Цепочка клиентских interceptors включает:
+Цепочка клиентских перехватчики включает:
 - OpenTelemetry;
 - передача request-id;
 - передача ключа идемпотентности;
-- повторная попытка interceptor для transient failures.
+- повторная попытка перехватчик для временный failures.
 
 ## ограничение частоты запросов
 
@@ -222,7 +222,7 @@ Audience:
 api-gateway
 ```
 
-User ID и roles для защищённых операций должны поступать из проверенного контекст проверенного токена, а не считаться доверенными значениями тело запроса.
+User ID и роли для защищённых операций должны поступать из проверенного контекст проверенного токена, а не считаться доверенными значениями тело запроса.
 
 ---
 
@@ -288,17 +288,17 @@ Routing -> Brigade
 
 # 7. Auth Service
 
-Auth — system of record для identity/security.
+Auth — основной источник данных для identity/security.
 
 Владеет:
 - users;
-- password hashes;
+- пароль хеши;
 - роли;
 - сессии;
 - access token issuance;
 - refresh tokens;
-- email verification;
-- password reset.
+- email подтверждение;
+- пароль сброс.
 
 Access token:
 - JWT;
@@ -308,7 +308,7 @@ Access token:
 
 Refresh token:
 - long-lived;
-- в DB хранится только hash;
+- в DB хранится только хеш;
 - связан с session;
 - используется rotation.
 
@@ -334,9 +334,9 @@ refresh token
  -> issue new access JWT
 ```
 
-Password reset:
-- one-time token хранится как hash;
-- после успешного reset отзываются все sessions и refresh tokens.
+пароль сброс:
+- one-time token хранится как хеш;
+- после успешного сброс отзываются все sessions и refresh tokens.
 
 JWT private key хранится только в Auth. Gateway использует public key/JWKS.
 
@@ -355,17 +355,17 @@ auth.events.v1
 Profile разделяет две модели.
 
 ## UserProfile
-- full name;
+- полное имя;
 - phone;
 - avatar file ID;
-- preferred contact method.
+- предпочтительный контактный метод.
 
 ## WorkProfile
 - user profile;
 - department;
-- employee number;
+- сотрудник номер;
 - position;
-- work status.
+- рабочий status.
 
 Statuses:
 
@@ -380,8 +380,8 @@ SUSPENDED
 Profile также управляет:
 - certification types;
 - фоновый обработчик certifications;
-- certification verification/rejection/revocation;
-- skill grants;
+- certification подтверждение/отклонение/отзыв;
+- назначения навыков;
 - effective фоновый обработчик skills.
 
 Каталог skills принадлежит Brigade Service.
@@ -405,7 +405,7 @@ Brigade поддерживает локальную проекция этих ev
 
 # 9. Department Service
 
-Department является system of record для organizational departments.
+Department является основной источник данных для организационный departments.
 
 Statuses:
 
@@ -424,7 +424,7 @@ Cross-service FK не используются.
 - get;
 - list;
 - update;
-- archive/delete semantics.
+- архив/delete semantics.
 
 Mutation rules находятся внутри service layer.
 
@@ -440,10 +440,10 @@ departments.events.v1
 
 Brigade владеет:
 - brigade aggregate;
-- members;
-- member roles;
+- участники;
+- member роли;
 - member availability;
-- skills catalogue;
+- skills каталог;
 - brigade skills;
 - schedules;
 - service zones;
@@ -462,7 +462,7 @@ OFFLINE
 ARCHIVED
 ```
 
-Member roles:
+Member роли:
 
 ```text
 LEAD
@@ -483,8 +483,8 @@ SetBrigadeStatus
 - department;
 - availability/status;
 - service zone;
-- required skills;
-- required member roles.
+- обязательный skills;
+- обязательный member роли.
 
 Sync:
 
@@ -501,7 +501,7 @@ routing.events.v1
 tickets.events.v1
 ```
 
-потребитель groups включают:
+потребитель группы включают:
 
 ```text
 brigade-profile-projection-v1
@@ -542,15 +542,15 @@ EMERGENCY
 
 Основные данные:
 - department;
-- category;
+- категория;
 - creator;
 - assigned brigade;
-- address;
+- адрес;
 - coordinates;
 - priority;
 - жизненный цикл timestamps.
 
-Каждый state transition должен писать:
+Каждый переход состояния должен писать:
 
 ```text
 TicketStatusHistory
@@ -601,10 +601,10 @@ Dispatch
 
 Результат:
 - brigade ID;
-- distance;
+- расстояние;
 - ETA;
-- reachability;
-- current position.
+- достижимость;
+- текущая позиция.
 
 ## Reserve
 
@@ -647,27 +647,27 @@ Preview
 
 Current Dispatch bootstrap **не подключает Производитель событий Kafka/outbox**.
 
-Topic `dispatch.events.v1` существует в integration configuration и Notification на него подписан, но active Dispatch производитель текущим кодом не подтверждён.
+topic `dispatch.events.v1` существует в integration конфигурация и Notification на него подписан, но active Dispatch производитель текущим кодом не подтверждён.
 
 ---
 
 # 13. Location Service
 
-Location — hybrid hot-state + historical geo service.
+Location — гибридный сервис: оперативное состояние хранится отдельно от исторических геоданных.
 
-Current operational state:
+Current оперативное состояние:
 
 ```text
 Redis
 ```
 
-Historical state:
+исторический state:
 
 ```text
 PostgreSQL/PostGIS
 ```
 
-телеметрия endpoint:
+телеметрия точка подключения:
 
 ```text
 POST /v1/positions
@@ -681,7 +681,7 @@ X-Transponder-Key
 
 Position events дедуплицируются по `event_id`.
 
-`sequence` защищает от out-of-order updates.
+`sequence` защищает от с нарушенным порядком updates.
 
 Redis layout включает:
 
@@ -694,7 +694,7 @@ locations:signal:last_seen
 locations:events
 ```
 
-Signal statuses:
+сигнал statuses:
 
 ```text
 ONLINE
@@ -723,7 +723,7 @@ XACK
 XDEL
 ```
 
-Важно: текущая реализация не публикует каждую GPS point в Kafka — публикуется событие потери сигнала.
+Важно: текущая реализация не публикует каждую GPS точка в Kafka — публикуется событие потери сигнала.
 
 History writer пакетно пишет PostGIS через `pgx.CopyFrom`.
 
@@ -732,11 +732,11 @@ History writer пакетно пишет PostGIS через `pgx.CopyFrom`.
 # 14. Routing Service
 
 Routing отвечает за:
-- road Маршруты;
+- дорожный Маршруты;
 - ETA;
-- distance matrix;
+- расстояние матрица;
 - candidate ранжирование;
-- persisted route жизненный цикл.
+- сохранённый route жизненный цикл.
 
 External engine:
 
@@ -744,14 +744,14 @@ External engine:
 Routing -> Valhalla
 ```
 
-Valhalla calls:
+вызов Valhallas:
 
 ```text
 POST /route
 POST /sources_to_targets
 ```
 
-Поддерживается truck costing.
+Поддерживается грузовой транспорт расчёт стоимости маршрута.
 
 Route status:
 
@@ -784,7 +784,7 @@ binary objects -> MinIO/S3
 
 Бинарные данные не проходят через gRPC.
 
-Upload flow:
+загрузка flow:
 
 ```text
 CreateUpload
@@ -794,7 +794,7 @@ CreateUpload
  -> LinkFile
 ```
 
-Download:
+скачивание:
 
 ```text
 GetDownloadURL -> presigned URL
@@ -825,14 +825,14 @@ tickets.events.v1
 
 Rule matching учитывает:
 - department;
-- category;
+- категория;
 - priority.
 
 Unset fields работают как wildcards.
 
 SLA хранит:
 - rules;
-- current SLA state;
+- текущее состояние SLA;
 - history;
 - inbox;
 - outbox.
@@ -884,15 +884,15 @@ DEAD
 
 FCM использует HTTP v1 API.
 
-WebSocket endpoint на Gateway:
+WebSocket точка подключения на Gateway:
 
 ```text
 GET /notifications/ws
 ```
 
-После reconnect client должен читать durable notifications из PostgreSQL.
+После повторного подключения client должен читать надёжно сохраняемый notifications из PostgreSQL.
 
-Current Kafka subscription set включает:
+Current Kafka подписка набор включает:
 
 ```text
 tickets.events.v1
@@ -914,7 +914,7 @@ Architectural caveat:
 
 # 18. Audit Service
 
-Audit формирует append-only audit trail.
+Audit формирует только добавление audit trail.
 
 Flow:
 
@@ -925,10 +925,10 @@ Kafka
 ```
 
 Сервис:
-- независимо consumes domain events;
-- deduplicates по topic + event ID;
+- независимо consumes доменные события;
+- устраняет дубликаты по topic + event ID;
 - не находится в business путь записи;
-- предоставляет read-only gRPC queries;
+- предоставляет gRPC-запросы только для чтения;
 - ориентирован на admin/dispatcher access.
 
 ---
@@ -952,21 +952,21 @@ Kafka
 - breakdowns;
 - asset summary.
 
-Analytics является read-only относительно transactional business flow.
+Analytics работает только на чтение и не участвует в транзакционном бизнес-процессе.
 
-Replay возможен созданием нового Потребитель Kafka group.
+Replay возможен созданием нового Потребитель Kafka группа.
 
-## Текущее ограничение production-среды
+## Текущее ограничение продакшен-среды
 
 Current K8s topology не подтверждает полноценный ClickHouse HA cluster.
 
-Analytics README рекомендует при реальной production load:
+Analytics README рекомендует при реальной production нагрузка:
 - ClickHouse Keeper;
-- replicated local tables;
-- Distributed query tables;
-- минимум 2 shards × 2 replicas.
+- реплицированный local tables;
+- распределённый query tables;
+- минимум 2 шарды × 2 replicas.
 
-Это future hardening, а не current implemented HA topology.
+Это будущее hardening, а не current реализованный HA topology.
 
 ---
 
@@ -981,10 +981,10 @@ CSV
 ```
 
 PostgreSQL хранит:
-- report jobs;
+- задания формирования отчётов;
 - filters;
 - state;
-- generated file ID;
+- сформированный file ID;
 - outbox.
 
 машиной состояний:
@@ -1048,7 +1048,7 @@ Asset — Реестр объектов городской infrastructure.
 - repairs;
 - inspections;
 - Обслуживание plans;
-- failure-Риск predictions.
+- прогнозы риска отказа прогнозы.
 
 Хранилище:
 
@@ -1056,12 +1056,12 @@ Asset — Реестр объектов городской infrastructure.
 PostgreSQL/PostGIS
 ```
 
-Поддерживает geo nearby search.
+Поддерживает географический nearby search.
 
 Риск model учитывает:
 - Критичность объекта;
-- installation age;
-- service life;
+- установка возраст;
+- нормативный срок службы;
 - incidents in 90 days;
 - repeat failures;
 - Просроченный осмотр;
@@ -1108,7 +1108,7 @@ Topology:
 3 brokers/controllers
 ```
 
-Broker defaults:
+брокер defaults:
 
 ```text
 default replication factor = 3
@@ -1133,7 +1133,7 @@ reports.events.v1
 assets.events.v1
 ```
 
-Integration/configuration также содержит:
+Integration/конфигурация также содержит:
 
 ```text
 dispatch.events.v1
@@ -1174,14 +1174,14 @@ Asset
 
 ## Активные и настроенные потребители
 
-| потребитель | Topics / source |
+| потребитель | topics / source |
 |---|---|
 | Brigade | profiles, routing, tickets |
 | Routing | tickets |
 | Ticket | routing, reports |
 | SLA | tickets |
 | Report | tickets |
-| Notification | configured domain set |
+| Notification | configured domain набор |
 | Analytics | `KAFKA_TOPICS` |
 | Audit | `KAFKA_TOPICS` |
 
@@ -1214,15 +1214,15 @@ Transactional Outbox подтверждён для:
 - Report;
 - Asset.
 
-Это устраняет классический dual-write между PostgreSQL commit и Kafka publish.
+Это устраняет классический dual-write между PostgreSQL коммит и Kafka publish.
 
-Location использует другой durable relay:
+Location использует другой надёжно сохраняемый relay:
 
 ```text
 Redis Stream -> Kafka
 ```
 
-для событие потери сигналаs.
+для событие потери сигнала.
 
 File Текущая реализация Kafka/outbox не использует.
 
@@ -1239,7 +1239,7 @@ postgres-platform
 replicas: 3
 ```
 
-Patroni обеспечивает leader election и replication.
+Patroni обеспечивает лидер выбор и репликация.
 
 Services:
 
@@ -1249,7 +1249,7 @@ postgres-platform-primary
 postgres-platform-replicas
 ```
 
-Pod anti-affinity размещает Patroni members на разных Kubernetes hosts.
+под anti-affinity размещает Patroni участники на разных Kubernetes узлы.
 
 ## Владение базами данных
 
@@ -1271,7 +1271,7 @@ Platform cluster обслуживает логические базы данны
 
 Каждый service сохраняет логическое владение своей database.
 
-Production standalone base Postgres StatefulSets патчатся в:
+Production отдельный base Postgres StatefulSets патчатся в:
 
 ```text
 replicas: 0
@@ -1312,7 +1312,7 @@ whenScaled: Retain
 
 Клиенты БД проходят через PgBouncer.
 
-Logical endpoints:
+логический точки подключения:
 
 ```text
 pgbouncer-platform-primary
@@ -1327,9 +1327,9 @@ Purpose:
 - control of рост числа подключений к БД;
 - разделение записи и чтения.
 
-Primary endpoint используется для writes.
+Primary точка подключения используется для writes.
 
-Replica endpoint используется сервисами с separate read pool.
+Replica точка подключения используется сервисами с отдельный read пул.
 
 ---
 
@@ -1337,21 +1337,21 @@ Replica endpoint используется сервисами с separate read po
 
 Ticket вынесен в распределённую топологию PostgreSQL.
 
-Coordinator:
+координатор:
 
 ```text
 Citus group 0
 Patroni replicas: 3
 ```
 
-фоновый обработчик Group 1:
+фоновый обработчик группа 1:
 
 ```text
 Citus group 1
 Patroni replicas: 2
 ```
 
-фоновый обработчик Group 2:
+фоновый обработчик группа 2:
 
 ```text
 Citus group 2
@@ -1374,9 +1374,9 @@ Base Citus StatefulSet PVC:
 100Gi
 ```
 
-per group template.
+per группа template.
 
-Coordinator/фоновый обработчик pods используют Patroni API и postgres-exporter.
+координатор/фоновый обработчик поды используют Patroni API и postgres-exporter.
 
 ---
 
@@ -1422,11 +1422,11 @@ Topology:
 
 Purpose:
 - последние позиции;
-- GEO-индекс;
+- географический-индекс;
 - состояние sequence;
 - состояние сигнала;
 - текущее оперативное состояние;
-- Redis Stream for доставка событий потери сигнала.
+- Redis Stream для доставки событий потери сигнала.
 
 ---
 
@@ -1443,11 +1443,11 @@ pgBackRest
 
 Сценарии использования:
 - attachments;
-- user files;
+- user файлы;
 - сформированные отчёты;
 - резервные копии PostgreSQL.
 
-Production Хранилище baseline:
+Production Хранилище базовый набор:
 
 ```text
 100Gi
@@ -1461,7 +1461,7 @@ Production Хранилище baseline:
 
 # 29. Резервное копирование и восстановление PostgreSQL
 
-PostgreSQL HA image использует:
+PostgreSQL HA образ использует:
 
 ```text
 pgBackRest
@@ -1480,7 +1480,7 @@ postgres-backups
 ```
 
 Features:
-- zstd compression;
+- zstd сжатие;
 - асинхронное архивирование WAL;
 - настройки срока хранения.
 
@@ -1511,7 +1511,7 @@ Forbid
 
 # 30. Service Mesh на Istio
 
-пространство имён-wide PeerAuthentication:
+пространство имён-уровня пространства имён PeerAuthentication:
 
 ```text
 mtls.mode = STRICT
@@ -1532,7 +1532,7 @@ DestinationRules отключают Istio TLS для:
 - Location Sentinel;
 - Notification Redis.
 
-Это намеренное архитектурное решение: нативные протоколы stateful-компонентов не помещаются под wildcard `ISTIO_MUTUAL`.
+Это намеренное архитектурное решение: нативные протоколы с состоянием-компонентов не помещаются под wildcard `ISTIO_MUTUAL`.
 
 ## Базовые ограничения пула соединений приложений
 
@@ -1563,7 +1563,7 @@ AUDIT
 
 Операции записи бизнес-данных нельзя безусловно повторная попытка-ить на mesh уровне.
 
-В сценарий canary-развёртывания повторные попытки ограничены Эндпоинты проверки состояния, потому что idempotency business operations нельзя предполагать автоматически.
+В сценарий canary-развёртывания повторные попытки ограничены Эндпоинты проверки состояния, потому что idempotency бизнес-операции нельзя предполагать автоматически.
 
 ---
 
@@ -1594,17 +1594,17 @@ Istio mTLS / policies
 # 32. Безопасность workloads в Kubernetes
 
 Base манифесты используют настройки усиления безопасности для production:
-- explicit resource requests/limits;
+- явный ресурс requests/лимиты;
 - RuntimeDefault seccomp;
 - отключённые Linux capabilities;
 - запрет повышения привилегий;
 - отключение ServiceAccount token там, где он не нужен;
-- readiness/liveness/startup probes;
-- пошаговое обновление pods;
+- готовность/работоспособность/запуск проверки;
+- пошаговое обновление поды;
 - политика сохранения PVC;
-- Job deadlines and TTL.
+- ограничения времени выполнения Job и TTL.
 
-Patroni intentionally имеет Kubernetes ServiceAccount token, потому что использует Kubernetes как механизм DCS и обнаружения участников.
+Patroni намеренно имеет Kubernetes ServiceAccount token, потому что использует Kubernetes как механизм DCS и обнаружения участников.
 
 ---
 
@@ -1646,7 +1646,7 @@ PDB:
 minAvailable: 1
 ```
 
-Распределение pods по топологии:
+Распределение поды по топологии:
 
 ```text
 topologyKey: kubernetes.io/hostname
@@ -1655,11 +1655,11 @@ maxSkew: 1
 
 ## Остальные прикладные сервисы
 
-Prod overlay не задаёт аналогичный HPA/PDB baseline для всех серверная часть services.
+Prod overlay не задаёт аналогичный HPA/PDB базовый набор для всех серверная часть services.
 
 Они наследуют базовое количество replicas.
 
-То есть текущая HA-конфигурация stateless-сервисов наиболее полно реализован для API Gateway.
+То есть текущая HA-конфигурация без состояния-сервисов наиболее полно реализован для API Gateway.
 
 ## Kafka
 
@@ -1673,7 +1673,7 @@ Production добавляет Kafka PDB.
 
 ## Redis
 
-Location Redis использует replication + Sentinel.
+Location Redis использует репликация + Sentinel.
 
 Production добавляет PDB для кворум Sentinel.
 
@@ -1781,7 +1781,7 @@ Filebeat
 Kibana
 ```
 
-Filebeat читает Kubernetes логи pods:
+Filebeat читает Kubernetes логи поды:
 
 ```text
 /var/log/pods/*/*/*.log*
@@ -1805,7 +1805,7 @@ logs-automatic-system-YYYY.MM.dd
 
 `k8s/base/logging` существует, но `k8s/overlays/prod/kustomization.yaml` его сейчас не включает.
 
-Следовательно ELK — **реализованный компонент репозитория, but separate/не входит в текущую production-сборку**.
+Следовательно ELK — **реализованный компонент репозитория, but отдельный/не входит в текущую продакшен-сборку**.
 
 ---
 
@@ -1849,10 +1849,10 @@ CI проверки качества для Go:
 - Go workspace;
 - Docker Compose;
 - Kustomize overlays;
-- production image tags;
-- build всех application images;
-- migrator images;
-- ClickHouse init image.
+- production образ tags;
+- сборка всех application образы;
+- migrator образы;
+- ClickHouse init образ.
 
 Реестр объектов:
 
@@ -1866,13 +1866,13 @@ Immutable tag:
 sha-<commit-sha>
 ```
 
-Feature branches среда развёртывания:
+функциональная ветки среда развёртывания:
 
 ```text
 development
 ```
 
-Main/master:
+основной/master:
 
 ```text
 production
@@ -1894,8 +1894,8 @@ Deployment выполняется фазами:
 
 Secrets создаются отдельно:
 - runtime-secrets;
-- jwt-private-key;
-- jwt-public-key.
+- приватный ключ JWT;
+- публичный ключ JWT.
 
 GitHub Environments предоставляют:
 - `KUBECONFIG_B64`;
@@ -1903,9 +1903,9 @@ GitHub Environments предоставляют:
 - `JWT_PRIVATE_KEY_B64`;
 - `JWT_PUBLIC_KEY_B64`.
 
-Текущая модель продвижения релиза rebuilds images для production commit.
+Текущая модель продвижения релиза пересобирает образы для production коммит.
 
-Следующий maturity step:
+Следующий зрелости шаг:
 
 ```text
 build once
@@ -2297,7 +2297,7 @@ POST /assets/risks/recalculate
 
 # 41. Карта портов
 
-| Component | Port |
+| компонент | порт |
 |---|---:|
 | Frontend | 3000 |
 | API Gateway | 8081 |
@@ -2340,27 +2340,27 @@ POST /assets/risks/recalculate
 
 ## Старая документация по взаимодействиям частично устарела
 
-Старые docs показывают direct calls:
+Старые документация показывают direct вызовы:
 
 ```text
 Ticket -> Department/Brigade
 Routing -> Location/Brigade
 ```
 
-Current code их не создаёт.
+Current код их не создаёт.
 
 ## Корневой Kubernetes README частично устарел относительно HA-реализации
 
-`k8s/README.md` всё ещё называет Patroni/Istio/Citus будущим развитием, но current branch уже содержит production HA overlay и mesh манифесты.
+`k8s/README.md` всё ещё называет Patroni/Istio/Citus будущим развитием, но current ветка уже содержит production HA overlay и mesh манифесты.
 
 Current Источник истины для production topology:
 - `k8s/overlays/prod`;
 - `k8s/mesh`;
-- application code.
+- application код.
 
 ## Istio Ingress разворачивается отдельно
 
-Prod aggregate включает policies, но не ingress resources.
+Prod aggregate включает политики, но не ingress ресурсы.
 
 ## Kiali устанавливается отдельно
 
@@ -2372,25 +2372,25 @@ Logging манифесты есть, но prod Kustomization сейчас их �
 
 ## Долговременное хранение данных наблюдаемости пока не завершено
 
-Prometheus/Grafana/Jaeger current Хранилище не следует считать production incident archive.
+Prometheus/Grafana/Jaeger current Хранилище не следует считать production incident архив.
 
 ## Метки окружения требуют актуализации
 
 Base телеметрия/logging configs используют `local-ha` / `automatic-system-local`.
 
-## HA для stateless-сервисов реализована не полностью
+## HA для без состояния-сервисов реализована не полностью
 
 API Gateway имеет полноценные HPA/PDB/topology-spread настройки.
 
-Остальные серверная часть Deployments пока не получают одинаковый HA baseline.
+Остальные серверная часть Deployments пока не получают одинаковый HA базовый набор.
 
 ## ClickHouse пока не имеет HA-топологии
 
-Current deployment не реализует Keeper + replicated shards.
+Current deployment не реализует Keeper + реплицированный шарды.
 
 ## MinIO пока не работает в распределённой HA-конфигурации
 
-MinIO является потенциальным single stateful dependency для files/backups.
+MinIO является потенциальным single с состоянием dependency для файлы/backups.
 
 ## Изоляция сервисных идентификаторов Istio пока не принудительная
 
@@ -2398,23 +2398,23 @@ AuthorizationPolicy остаётся AUDIT до per-service ServiceAccounts.
 
 ---
 
-# 43. Рекомендуемое усиление production-конфигурации
+# 43. Рекомендуемое усиление продакшен-конфигурации
 
 1. Отдельный Kubernetes ServiceAccount для каждого service.
-2. Istio AuthorizationPolicy Принудительное применение по SPIFFE identities.
-3. HPA/PDB/Распределение pods по топологии для critical серверная часть Deployments.
+2. Istio AuthorizationPolicy Принудительное применение по SPIFFE идентификаторы.
+3. HPA/PDB/Распределение поды по топологии для critical серверная часть Deployments.
 4. Production persistent observability Хранилище.
 5. Отдельный prod observability overlay.
 6. Включить стек централизованных логов в prod или вынести logs во внешний серверная часть.
-7. Distributed MinIO или external S3.
-8. ClickHouse Keeper + replicated topology при подтверждённой нагрузке.
-9. Регулярные restore drills Platform/PostgreSQL/Citus.
+7. распределённый MinIO или external S3.
+8. ClickHouse Keeper + реплицированный topology при подтверждённой нагрузке.
+9. Регулярные восстановление проверки Platform/PostgreSQL/Citus.
 10. Promotion-by-digest вместо rebuild production artifacts.
-11. Явная production ingress host/certificate configuration.
+11. Явная production ingress host/certificate конфигурация.
 12. SLO и alert rules для user workflows.
-13. Failover/chaos tests:
-   - Patroni leader loss;
-   - Kafka broker loss;
+13. Failover/хаос тесты:
+   - Patroni лидер потеря;
+   - Kafka брокер потеря;
    - Redis master failover;
    - PgBouncer restart;
    - Valhalla unavailable;
@@ -2427,47 +2427,47 @@ AuthorizationPolicy остаётся AUDIT до per-service ServiceAccounts.
 
 ## API Gateway
 - availability;
-- p95/p99 latency;
+- p95/p99 задержка;
 - 5xx rate;
 - gRPC upstream error rate.
 
 ## Dispatch
-- Preview latency;
-- reservation success;
-- AutoDispatch success;
-- Компенсация count.
+- Preview задержка;
+- reservation успешность;
+- AutoDispatch успешность;
+- Компенсация количество.
 
 ## Location
-- телеметрия ingestion success;
-- freshness ratio;
-- stale/offline brigade ratio;
-- lost-signal detection delay.
+- телеметрия ingestion успешность;
+- актуальность доля;
+- stale/offline brigade доля;
+- потеря сигнала обнаружение задержка.
 
 ## Kafka
 - потребитель lag;
-- under-replicated partitions;
+- недореплицированные partitions;
 - ISR;
-- outbox backlog;
+- outbox накопившаяся очередь;
 - DLQ rate.
 
 ## PostgreSQL
-- leader availability;
-- replication lag;
+- лидер availability;
+- репликация lag;
 - PgBouncer saturation;
 - slow queries;
-- backup age.
+- backup возраст.
 
 ## Notification
-- delivery success;
-- повторная попытка backlog;
-- DEAD delivery count;
+- delivery успешность;
+- повторная попытка накопившаяся очередь;
+- DEAD delivery количество;
 - active WebSocket sessions.
 
 ---
 
 # 45. Рекомендуемая структура workspace в Eraser
 
-Для Eraser лучше разделить документацию на логические pages.
+Для Eraser лучше разделить документацию на логические страницы.
 
 ```text
 Automatic System
@@ -2678,7 +2678,7 @@ k8s/overlays/prod/*
 
 # 48. Правило сопровождения документации
 
-При изменении системы documentation update order:
+При изменении системы documentation update порядок:
 
 ```text
 1. Code/bootstrap dependencies
@@ -2688,13 +2688,13 @@ k8s/overlays/prod/*
 5. Eraser documentation
 ```
 
-Если README противоречит runtime code или current манифесты, Источник истины:
+Если README противоречит runtime код или current манифесты, Источник истины:
 
 ```text
 current code + current deployment manifests
 ```
 
-Расхождение фиксируется как Architecture Debt / ADR.
+Расхождение фиксируется как Architecture долг / ADR.
 
 ---
 

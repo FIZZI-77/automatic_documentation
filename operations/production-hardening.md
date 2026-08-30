@@ -1,29 +1,29 @@
-# Усиление production-конфигурации
+# Усиление продакшен-конфигурации
 
-> **Источник истины:** ветка `test`, commit `b944502fd1fd72ad91ab7a8f06851d90e7a5c19e`. Документация сверена с текущим кодом и манифестами Kubernetes.
+> **Источник истины:** ветка `test`, фиксация `b944502fd1fd72ad91ab7a8f06851d90e7a5c19e`. Документация сверена с текущим кодом и манифестами Kubernetes.
 
-## Рекомендуемое усиление production-конфигурации
+## Рекомендуемое усиление продакшен-конфигурации
 
-1. Отдельный Kubernetes ServiceAccount для каждого service.
-2. Istio AuthorizationPolicy Принудительное применение по SPIFFE identities.
-3. HPA/PDB/Распределение pods по топологии для critical серверная часть Deployments.
-4. Production persistent observability Хранилище.
-5. Отдельный prod observability overlay.
-6. Включить стек централизованных логов в prod или вынести logs во внешний серверная часть.
-7. Distributed MinIO или external S3.
-8. ClickHouse Keeper + replicated topology при подтверждённой нагрузке.
-9. Регулярные restore drills Platform/PostgreSQL/Citus.
-10. Promotion-by-digest вместо rebuild production artifacts.
-11. Явная production ingress host/certificate configuration.
-12. SLO и alert rules для user workflows.
-13. Failover/chaos tests:
-   - Patroni leader loss;
-   - Kafka broker loss;
-   - Redis master failover;
+1. Отдельный Kubernetes ServiceAccount для каждого сервис.
+2. Istio AuthorizationPolicy Принудительное применение по SPIFFE идентификаторы.
+3. HPA/PDB/Распределение поды по топологии для критический серверная часть Deployments.
+4. продакшен persistent наблюдаемость Хранилище.
+5. Отдельный продакшен наблюдаемость overlay.
+6. Включить стек централизованных логов в продакшен или вынести logs во внешний серверная часть.
+7. распределённый MinIO или внешний S3.
+8. ClickHouse Keeper + реплицированный topology при подтверждённой нагрузке.
+9. Регулярные восстановление проверки платформа/PostgreSQL/Citus.
+10. Promotion-by-digest вместо rebuild продакшен артефакты.
+11. Явная продакшен входящий трафик host/certificate конфигурация.
+12. SLO и alert правила для пользователь процессы.
+13. автоматическое переключение при отказе/хаос тесты:
+   - Patroni лидер потеря;
+   - Kafka брокер потеря;
+   - Redis master автоматическое переключение при отказе;
    - PgBouncer restart;
-   - Valhalla unavailable;
-   - MinIO unavailable;
-   - OTel Collector unavailable.
+   - Valhalla недоступен;
+   - MinIO недоступен;
+   - OTel Collector недоступен.
 
 ---
 

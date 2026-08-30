@@ -1,10 +1,10 @@
 # CI/CD
 
-> **Источник истины:** ветка `test`, commit `b944502fd1fd72ad91ab7a8f06851d90e7a5c19e`. Документация сверена с текущим кодом и манифестами Kubernetes.
+> **Источник истины:** ветка `test`, фиксация `b944502fd1fd72ad91ab7a8f06851d90e7a5c19e`. Документация сверена с текущим кодом и манифестами Kubernetes.
 
 ## CI/CD
 
-Workflow:
+процесс:
 
 ```text
 .github/workflows/ci.yml
@@ -19,10 +19,10 @@ CI проверки качества для Go:
 - Go workspace;
 - Docker Compose;
 - Kustomize overlays;
-- production image tags;
-- build всех application images;
-- migrator images;
-- ClickHouse init image.
+- продакшен образ tags;
+- сборка всех приложение образы;
+- migrator образы;
+- ClickHouse init образ.
 
 Реестр объектов:
 
@@ -36,13 +36,13 @@ Immutable tag:
 sha-<commit-sha>
 ```
 
-Feature branches среда развёртывания:
+функциональная ветки среда развёртывания:
 
 ```text
 development
 ```
 
-Main/master:
+основной/master:
 
 ```text
 production
@@ -63,9 +63,9 @@ Deployment выполняется фазами:
 ```
 
 Secrets создаются отдельно:
-- runtime-secrets;
-- jwt-private-key;
-- jwt-public-key.
+- секреты среды выполнения;
+- приватный ключ JWT;
+- публичный ключ JWT.
 
 GitHub Environments предоставляют:
 - `KUBECONFIG_B64`;
@@ -73,9 +73,9 @@ GitHub Environments предоставляют:
 - `JWT_PRIVATE_KEY_B64`;
 - `JWT_PUBLIC_KEY_B64`.
 
-Текущая модель продвижения релиза rebuilds images для production commit.
+Текущая модель продвижения релиза пересобирает образы для продакшен фиксация.
 
-Следующий maturity step:
+Следующий зрелости шаг:
 
 ```text
 build once
@@ -90,5 +90,5 @@ promote exact same digest
 
 ## Связанные разделы
 
-- [Production-архитектура Kubernetes](../architecture/kubernetes-production.md)
-- [Production Hardening](production-hardening.md)
+- [продакшен-архитектура Kubernetes](../architecture/kubernetes-production.md)
+- [усиление продакшен-конфигурации](production-hardening.md)

@@ -6,7 +6,7 @@
 - своими таблицами;
 - своими переходами состояний;
 - своими правилами валидации;
-- своими outbox/inbox и локальными проекциями.
+- своими outbox/входящие события и локальными проекциями.
 
 Сервис не должен создавать внешний ключ БД на таблицу, принадлежащую другому сервису или другой базе данных.
 
@@ -17,7 +17,7 @@
 | Profile | `user_id` | Auth |
 | Profile | `department_id` | Department |
 | Profile | `skill_id` | каталог навыков Brigade Service |
-| Profile | `certificate_file_id/avatar_file_id` | File |
+| Profile | `certificate_file_id/avatar_file_id` | файл |
 | Brigade | `department_id` | Department |
 | Brigade | `user_id/profile_id/work_profile_id` | Auth/Profile |
 | Brigade | проекция `ticket_id/route_id` | Ticket/Routing |
@@ -25,11 +25,11 @@
 | Ticket | `brigade_id` | Brigade |
 | Ticket | `asset_id` | Asset |
 | Location | `brigade_id` | Brigade |
-| Dispatch | ticket/brigade/route IDs | Ticket/Brigade/Routing |
+| Dispatch | ticket/brigade/маршрут IDs | Ticket/Brigade/Routing |
 | Routing | `ticket_id/brigade_id` | Ticket/Brigade |
-| File | `resource_type/resource_id` | полиморфная ссылка на ресурс другого домена |
-| SLA | ID ticket/department/category | Ticket/Department/категория Ticket |
-| Asset | ticket/brigade/department/user IDs | соответствующие сервисы |
+| файл | `resource_type/resource_id` | полиморфная ссылка на ресурс другого домена |
+| SLA | ID ticket/department/категория | Ticket/Department/категория Ticket |
+| Asset | ticket/brigade/department/пользователь IDs | соответствующие сервисы |
 
 ## Зачем это нужно
 

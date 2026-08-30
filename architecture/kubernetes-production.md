@@ -1,23 +1,23 @@
-# Production-архитектура Kubernetes
+# продакшен-архитектура Kubernetes
 
-> **Источник истины:** ветка `test`, commit `b944502fd1fd72ad91ab7a8f06851d90e7a5c19e`. Документация сверена с текущим кодом и манифестами Kubernetes.
+> **Источник истины:** ветка `test`, фиксация `b944502fd1fd72ad91ab7a8f06851d90e7a5c19e`. Документация сверена с текущим кодом и манифестами Kubernetes.
 
 ## Service Mesh на Istio
 
-пространство имён-wide PeerAuthentication:
+пространство имён-уровня пространства имён PeerAuthentication:
 
 ```text
 mtls.mode = STRICT
 ```
 
-Прикладные workloads находятся внутри mesh.
+Прикладные нагрузки находятся внутри mesh.
 
 Инфраструктура с состоянием — вне mesh.
 
 ## Явные правила для инфраструктуры без Istio TLS
 
 DestinationRules отключают Istio TLS для:
-- PgBouncer platform;
+- PgBouncer платформа;
 - PgBouncer ticket;
 - MinIO;
 - Gateway Redis;
@@ -25,7 +25,7 @@ DestinationRules отключают Istio TLS для:
 - Location Sentinel;
 - Notification Redis.
 
-Это намеренное архитектурное решение: нативные протоколы stateful-компонентов не помещаются под wildcard `ISTIO_MUTUAL`.
+Это намеренное архитектурное решение: нативные протоколы с состоянием-компонентов не помещаются под универсальное значение `ISTIO_MUTUAL`.
 
 ## Базовые ограничения пула соединений приложений
 
@@ -40,7 +40,7 @@ max retries: 3
 
 ## Текущее состояние авторизации в mesh
 
-Current Istio AuthorizationPolicy работает в:
+текущий Istio AuthorizationPolicy работает в:
 
 ```text
 AUDIT
@@ -48,7 +48,7 @@ AUDIT
 
 для выявление неаутентифицированного межсервисного трафика.
 
-Принудительное применение отложен, потому что workloads пока не имеют уникальные per-service Kubernetes ServiceAccounts.
+Принудительное применение отложен, потому что нагрузки пока не имеют уникальные для каждого сервиса Kubernetes ServiceAccounts.
 
 Для корректного SPIFFE-based Принудительное применение нужны отдельные идентификаторы сервисов.
 
@@ -56,23 +56,23 @@ AUDIT
 
 Операции записи бизнес-данных нельзя безусловно повторная попытка-ить на mesh уровне.
 
-В сценарий canary-развёртывания повторные попытки ограничены Эндпоинты проверки состояния, потому что idempotency business operations нельзя предполагать автоматически.
+В сценарий canary-развёртывания повторные попытки ограничены Эндпоинты проверки состояния, потому что idempotency бизнес-операции нельзя предполагать автоматически.
 
 ---
 
 ## Сетевая безопасность
 
-Production-манифесты сетевых политик включают:
-- default-deny ingress;
-- default-deny egress;
+продакшен-манифесты сетевых политик включают:
+- по default-deny входящий трафик;
+- по default-deny исходящий трафик;
 - сегментированные правила внутреннего взаимодействия;
-- API Gateway ingress;
+- API Gateway входящий трафик;
 - разрешения на сбор метрик.
 
-Base также имеет:
-- default-deny-ingress;
-- allow-internal-ingress;
-- allow-api-gateway-ingress.
+базовый также имеет:
+- по default-deny-входящий трафик;
+- allow-internal-ingress трафик;
+- allow-api-gateway-ingress трафик.
 
 Граница безопасности состоит из двух слоёв:
 
@@ -84,20 +84,20 @@ Istio mTLS / policies
 
 ---
 
-## Безопасность workloads в Kubernetes
+## Безопасность нагрузки в Kubernetes
 
-Base манифесты используют настройки усиления безопасности для production:
-- explicit resource requests/limits;
+базовый манифесты используют настройки усиления безопасности для продакшен:
+- явный ресурс запросы/лимиты;
 - RuntimeDefault seccomp;
 - отключённые Linux capabilities;
 - запрет повышения привилегий;
-- отключение ServiceAccount token там, где он не нужен;
-- readiness/liveness/startup probes;
-- пошаговое обновление pods;
+- отключение ServiceAccount токен там, где он не нужен;
+- готовность/работоспособность/запуск проверки;
+- пошаговое обновление поды;
 - политика сохранения PVC;
-- Job deadlines and TTL.
+- ограничения времени выполнения Job и TTL.
 
-Patroni intentionally имеет Kubernetes ServiceAccount token, потому что использует Kubernetes как механизм DCS и обнаружения участников.
+Patroni намеренно имеет Kubernetes ServiceAccount токен, потому что использует Kubernetes как механизм DCS и обнаружения участников.
 
 ---
 
@@ -105,7 +105,7 @@ Patroni intentionally имеет Kubernetes ServiceAccount token, потому �
 
 ## API Gateway
 
-Production:
+продакшен:
 
 ```text
 replicas = 2
@@ -139,7 +139,7 @@ PDB:
 minAvailable: 1
 ```
 
-Распределение pods по топологии:
+Распределение поды по топологии:
 
 ```text
 topologyKey: kubernetes.io/hostname
@@ -148,11 +148,11 @@ maxSkew: 1
 
 ## Остальные прикладные сервисы
 
-Prod overlay не задаёт аналогичный HPA/PDB baseline для всех серверная часть services.
+продакшен overlay не задаёт аналогичный HPA/PDB базовый набор для всех серверная часть сервисы.
 
-Они наследуют базовое количество replicas.
+Они наследуют базовое количество реплики.
 
-То есть текущая HA-конфигурация stateless-сервисов наиболее полно реализован для API Gateway.
+То есть текущая HA-конфигурация без состояния-сервисов наиболее полно реализован для API Gateway.
 
 ## Kafka
 
@@ -162,17 +162,17 @@ RF=3
 min ISR=2
 ```
 
-Production добавляет Kafka PDB.
+продакшен добавляет Kafka PDB.
 
 ## Redis
 
-Location Redis использует replication + Sentinel.
+Location Redis использует репликация + Sentinel.
 
-Production добавляет PDB для кворум Sentinel.
+продакшен добавляет PDB для кворум Sentinel.
 
 ## PostgreSQL
 
-Platform:
+платформа:
 
 ```text
 Patroni x3
@@ -197,4 +197,4 @@ Worker Group 2 x2
 - [Обзор системы](system-overview.md)
 - [Архитектура безопасности](security.md)
 - [Отказоустойчивость и высокая доступность](reliability-ha.md)
-- [PostgreSQL Platform](../data-platform/postgresql-platform.md)
+- [PostgreSQL платформа](../data-platform/postgresql-platform.md)

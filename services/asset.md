@@ -1,6 +1,6 @@
 # Asset Service — подробная документация
 
-> **Источник истины:** `automatic_system`, ветка `test`, commit `b944502fd1fd72ad91ab7a8f06851d90e7a5c19e`. Страница построена по текущим models, service/repository, handlers, workers/consumers и migrations.
+> **Источник истины:** `automatic_system`, ветка `test`, фиксация `b944502fd1fd72ad91ab7a8f06851d90e7a5c19e`. Страница построена по текущим модели, сервис/репозиторий данных, обработчики, фоновые обработчики/потребители событий и миграции.
 
 ## 1. Назначение сервиса
 
@@ -16,7 +16,7 @@ Ticket может ссылаться на Asset через `asset_id`, но жи
 
 ## 2. Границы ответственности
 
-**Владеет:** Asset registry, status история, incidents, repairs, inspections, maintenance plans, predictions.
+**Владеет:** реестр Asset, статус история, инциденты, ремонты, осмотры, планы обслуживания, прогнозы.
 
 **Не владеет:** Ticket/Brigade/Department как самостоятельными доменами.
 
@@ -46,7 +46,7 @@ Repository / ports
 DB / external systems
 ```
 
-Handler отвечает за транспортные данные и actor metadata, Service — за бизнес-правила и orchestration, Repository — за атомарные операции хранилища.
+обработчик отвечает за транспортные данные и метаданные инициатора, сервис — за бизнес-правила и оркестрация, репозиторий данных — за атомарные операции хранилища.
 
 ## 4. Доменные сущности
 
@@ -79,36 +79,36 @@ CRITICAL
 
 Основной реестр городской инфраструктуры.
 
-| Поле | Тип | Ограничения / default | Зачем нужно |
+| Поле | Тип | Ограничения / по умолчанию | Зачем нужно |
 | --- | --- | --- | --- |
 | `id` | `UUID` | PK, gen_random_uuid() | Внутренний идентификатор объекта. |
 | `external_id` | `TEXT` | NULL, UNIQUE | ID из внешнего реестра/унаследованной системы. |
 | `department_id` | `UUID` | NOT NULL | Логический владелец Department. |
 | `type` | `TEXT` | NOT NULL | Тип объекта: категория инфраструктурного объекта. |
 | `name` | `TEXT` | NOT NULL | Отображаемое название. |
-| `address` | `TEXT` | default `''` | Почтовый адрес в человекочитаемом виде. |
-| `district` | `TEXT` | default `''` | Район; используется для поиска и аналитики. |
-| `municipality` | `TEXT` | default `''` | Муниципальное образование; используется как аналитический признак. |
+| `address` | `TEXT` | по умолчанию `''` | Почтовый адрес в человекочитаемом виде. |
+| `district` | `TEXT` | по умолчанию `''` | Район; используется для поиска и аналитики. |
+| `municipality` | `TEXT` | по умолчанию `''` | Муниципальное образование; используется как аналитический признак. |
 | `geometry` | `geometry(Geometry,4326)` | NOT NULL | Геометрия PostGIS; может быть точкой, линией или полигоном в зависимости от типа объекта. |
-| `status` | `TEXT` | default ACTIVE | Эксплуатационный жизненный цикл. |
-| `model` | `TEXT` | default `''` | Модель оборудования. |
-| `serial_number` | `TEXT` | default `''` | Серийный номер. |
+| `status` | `TEXT` | по умолчанию активный | Эксплуатационный жизненный цикл. |
+| `model` | `TEXT` | по умолчанию `''` | Модель оборудования. |
+| `serial_number` | `TEXT` | по умолчанию `''` | Серийный номер. |
 | `installation_year` | `INT` | NULL | Используется в расчёте отношения возраста к нормативному сроку службы. |
 | `service_life_years` | `INT` | NULL | Нормативный срок службы. |
 | `warranty_until` | `TIMESTAMPTZ` | NULL | Гарантийная дата. |
-| `owner` | `TEXT` | default `''` | Юридический или эксплуатационный владелец. |
-| `service_organization` | `TEXT` | default `''` | Обслуживающая организация. |
-| `contractor` | `TEXT` | default `''` | Текущий подрядчик. |
-| `inspection_interval_days` | `INT` | default 365 | Нормативный интервал между осмотрами. |
-| `response_norm_minutes` | `INT` | default 60 | Норматив реакции. |
-| `repair_norm_minutes` | `INT` | default 1440 | Норматив ремонта. |
-| `criticality` | `DOUBLE PRECISION` | default 0.5 | 0..1 проверяется на уровне приложения; вес риска. |
-| `risk_score` | `DOUBLE PRECISION` | default 0 | Последний рассчитанный балл 0..100. |
-| `risk_level` | `TEXT` | default LOW | `LOW\|MEDIUM\|HIGH\|CRITICAL` согласно модели сервиса. |
+| `owner` | `TEXT` | по умолчанию `''` | Юридический или эксплуатационный владелец. |
+| `service_organization` | `TEXT` | по умолчанию `''` | Обслуживающая организация. |
+| `contractor` | `TEXT` | по умолчанию `''` | Текущий подрядчик. |
+| `inspection_interval_days` | `INT` | по умолчанию 365 | Нормативный интервал между осмотрами. |
+| `response_norm_minutes` | `INT` | по умолчанию 60 | Норматив реакции. |
+| `repair_norm_minutes` | `INT` | по умолчанию 1440 | Норматив ремонта. |
+| `criticality` | `DOUBLE PRECISION` | по умолчанию 0.5 | 0..1 проверяется на уровне приложения; вес риска. |
+| `risk_score` | `DOUBLE PRECISION` | по умолчанию 0 | Последний рассчитанный балл 0..100. |
+| `risk_level` | `TEXT` | по умолчанию низкий | `LOW\|MEDIUM\|HIGH\|CRITICAL` согласно модели сервиса. |
 | `last_repair_at` | `TIMESTAMPTZ` | NULL | Дата последнего завершённого ремонта. |
 | `next_inspection_at` | `TIMESTAMPTZ` | NULL | Дата следующего планового осмотра. |
-| `created_at` | `TIMESTAMPTZ` | default now() | Время создания записи; используется для аудита, сортировки и политик хранения и типовых запросов. |
-| `updated_at` | `TIMESTAMPTZ` | default now() | Время последнего изменения записи. |
+| `created_at` | `TIMESTAMPTZ` | по умолчанию now() | Время создания записи; используется для аудита, сортировки и политик хранения и типовых запросов. |
+| `updated_at` | `TIMESTAMPTZ` | по умолчанию now() | Время последнего изменения записи. |
 
 **Индексы и типовые запросы**
 
@@ -119,7 +119,7 @@ CRITICAL
 
 История изменения эксплуатационного статуса.
 
-| Поле | Тип | Ограничения / default | Зачем нужно |
+| Поле | Тип | Ограничения / по умолчанию | Зачем нужно |
 | --- | --- | --- | --- |
 | `id` | `UUID` | PK | Первичный ключ сущности. |
 | `asset_id` | `UUID` | FK → assets | Идентификатор связанной сущности. |
@@ -127,13 +127,13 @@ CRITICAL
 | `new_status` | `TEXT` | NOT NULL |  |
 | `reason` | `TEXT` | NOT NULL |  |
 | `changed_by` | `UUID` | NOT NULL |  |
-| `created_at` | `TIMESTAMPTZ` | default now() | Время создания записи; используется для аудита, сортировки и политик хранения и типовых запросов. |
+| `created_at` | `TIMESTAMPTZ` | по умолчанию now() | Время создания записи; используется для аудита, сортировки и политик хранения и типовых запросов. |
 
 ### `asset_incidents`
 
 Факты отказов/инцидентов.
 
-| Поле | Тип | Ограничения / default | Зачем нужно |
+| Поле | Тип | Ограничения / по умолчанию | Зачем нужно |
 | --- | --- | --- | --- |
 | `id` | `UUID` | PK | Первичный ключ сущности. |
 | `asset_id` | `UUID` | FK → assets | Идентификатор связанной сущности. |
@@ -142,20 +142,20 @@ CRITICAL
 | `description` | `TEXT` | NOT NULL |  |
 | `source` | `TEXT` | NOT NULL | Источник, из которого получена информация об инциденте. |
 | `priority` | `TEXT` | NOT NULL |  |
-| `repeated` | `BOOL` | default false | Признак повторного отказа; влияет на итоговый риск. |
+| `repeated` | `BOOL` | по умолчанию ложь | Признак повторного отказа; влияет на итоговый риск. |
 | `occurred_at` | `TIMESTAMPTZ` | NOT NULL | Метка времени доменного события или изменения состояния. |
 
 ### `asset_repairs`
 
 История завершённых ремонтов.
 
-| Поле | Тип | Ограничения / default | Зачем нужно |
+| Поле | Тип | Ограничения / по умолчанию | Зачем нужно |
 | --- | --- | --- | --- |
 | `id` | `UUID` | PK | Первичный ключ сущности. |
 | `asset_id` | `UUID` | FK → assets | Идентификатор связанной сущности. |
 | `incident_id` | `UUID` | NULL | Локальная логическая ссылка на инцидент; миграция не объявляет внешний ключ. |
-| `ticket_id` | `UUID` | NULL | Логическая ссылка на Ticket Service либо локальный FK внутри Ticket domain. |
-| `brigade_id` | `UUID` | NULL | Логическая ссылка на Brigade Service либо локальный FK, если таблица принадлежит Brigade Service. |
+| `ticket_id` | `UUID` | NULL | Логическая ссылка на Ticket Service либо локальный внешний ключ, если таблица находится в домене Ticket. |
+| `brigade_id` | `UUID` | NULL | Логическая ссылка на Brigade Service либо локальный внешний ключ внутри базы Brigade Service. |
 | `description` | `TEXT` | NOT NULL |  |
 | `replaced_components` | `TEXT` | NOT NULL | Что заменено. |
 | `duration_minutes` | `INT` | NOT NULL | Фактическая длительность. |
@@ -165,7 +165,7 @@ CRITICAL
 
 Результаты осмотров.
 
-| Поле | Тип | Ограничения / default | Зачем нужно |
+| Поле | Тип | Ограничения / по умолчанию | Зачем нужно |
 | --- | --- | --- | --- |
 | `id` | `UUID` | PK | Первичный ключ сущности. |
 | `asset_id` | `UUID` | FK → assets | Идентификатор связанной сущности. |
@@ -181,14 +181,14 @@ CRITICAL
 
 Recurring preventive Обслуживание plans.
 
-| Поле | Тип | Ограничения / default | Зачем нужно |
+| Поле | Тип | Ограничения / по умолчанию | Зачем нужно |
 | --- | --- | --- | --- |
 | `id` | `UUID` | PK | Первичный ключ сущности. |
 | `asset_id` | `UUID` | FK → assets | Идентификатор связанной сущности. |
 | `kind` | `TEXT` | NOT NULL |  |
-| `interval_days` | `INT` | NOT NULL; service requires >0 |  |
+| `interval_days` | `INT` | NOT NULL; сервис requires >0 |  |
 | `next_due_at` | `TIMESTAMPTZ` | NOT NULL | Метка времени доменного события или изменения состояния. |
-| `active` | `BOOL` | default true | Булевый флаг состояния/поведения. |
+| `active` | `BOOL` | по умолчанию истина | Булевый флаг состояния/поведения. |
 | `last_completed_at` | `TIMESTAMPTZ` | NULL | Метка времени доменного события или изменения состояния. |
 
 **Индексы и типовые запросы**
@@ -197,117 +197,117 @@ Recurring preventive Обслуживание plans.
 
 ### `failure_predictions`
 
-История/records объяснимого Риск calculation.
+История/records объяснимого Риск расчёт.
 
-| Поле | Тип | Ограничения / default | Зачем нужно |
+| Поле | Тип | Ограничения / по умолчанию | Зачем нужно |
 | --- | --- | --- | --- |
 | `id` | `UUID` | PK | Первичный ключ сущности. |
 | `asset_id` | `UUID` | FK → assets | Идентификатор связанной сущности. |
-| `risk_score` | `DOUBLE PRECISION` | NOT NULL | 0..100 calculated score. |
+| `risk_score` | `DOUBLE PRECISION` | NOT NULL | 0..100 calculated балл. |
 | `risk_level` | `TEXT` | NOT NULL |  |
-| `failure_probability_90d` | `DOUBLE PRECISION` | NOT NULL | Derived probability for 90-day horizon. |
-| `factors` | `JSONB` | NOT NULL | Human-readable factors/feature explanations. |
-| `recommended_action` | `TEXT` | NOT NULL | Operational recommendation. |
-| `calculated_at` | `TIMESTAMPTZ` | default now() | Метка времени доменного события или изменения состояния. |
+| `failure_probability_90d` | `DOUBLE PRECISION` | NOT NULL | Производная оценка вероятности отказа на горизонте 90 дней. |
+| `factors` | `JSONB` | NOT NULL | Human-readable факторы/функциональная explanations. |
+| `recommended_action` | `TEXT` | NOT NULL | операционный recommendation. |
+| `calculated_at` | `TIMESTAMPTZ` | по умолчанию now() | Метка времени доменного события или изменения состояния. |
 
 ### `outbox_events`
 
-Outbox доменных событий Asset.
+outbox доменных событий Asset.
 
-| Поле | Тип | Ограничения / default | Зачем нужно |
+| Поле | Тип | Ограничения / по умолчанию | Зачем нужно |
 | --- | --- | --- | --- |
 | `id` | `UUID` | PK | Первичный ключ сущности. |
 | `aggregate_id` | `UUID` | NOT NULL | Идентификатор связанной сущности. |
 | `event_type` | `TEXT` | NOT NULL | Тип доменного/интеграционного события. |
 | `payload` | `JSONB` | NOT NULL | Сериализованное тело события; JSONB позволяет сохранять контракт события без жёсткой табличной схемы. |
-| `status` | `TEXT` | default PENDING | Текущее состояние сущности/процесса; допустимые значения ограничиваются доменной машиной состояний. |
-| `attempts` | `INT` | default 0 | Количество попыток обработки/доставки; используется повторных попыток с задержкой логикой. |
-| `next_attempt_at` | `TIMESTAMPTZ` | default now() | Не раньше какого момента фоновый обработчик может повторить обработку. |
+| `status` | `TEXT` | по умолчанию ожидание | Текущее состояние сущности/процесса; допустимые значения ограничиваются доменной машиной состояний. |
+| `attempts` | `INT` | по умолчанию 0 | Количество попыток обработки/доставки; используется повторных попыток с задержкой логикой. |
+| `next_attempt_at` | `TIMESTAMPTZ` | по умолчанию now() | Не раньше какого момента фоновый обработчик может повторить обработку. |
 | `locked_at` | `TIMESTAMPTZ` | NULL | Время захвата записи фоновый обработчик-ом; помогает координировать конкурентных потребители/фоновые обработчики. |
 | `sent_at` | `TIMESTAMPTZ` | NULL | Время успешной публикации/доставки. |
 | `last_error` | `TEXT` | NULL | Последняя техническая ошибка; нужна для диагностики и политики повторных попыток. |
-| `created_at` | `TIMESTAMPTZ` | default now() | Время создания записи; используется для аудита, сортировки и политик хранения и типовых запросов. |
+| `created_at` | `TIMESTAMPTZ` | по умолчанию now() | Время создания записи; используется для аудита, сортировки и политик хранения и типовых запросов. |
 
 ### Почему модель сделана именно так
 
-Registry snapshot отделён от история/facts, а prediction хранится отдельно как объяснимое производное состояние.
+реестр снимок состояния отделён от история/facts, а prediction хранится отдельно как объяснимое производное состояние.
 
-Логические UUID другого сервиса не превращаются в cross-service FK: такая целостность проверяется доменным вызовом, событием или reconciliation.
+Логические UUID другого сервиса не превращаются в межсервисный внешний ключ: такая целостность проверяется доменным вызовом, событием или сверка и восстановление согласованности.
 
 ## 6. Машины состояний
 
-Asset: `PLANNED`, `ACTIVE`, `DAMAGED`, `UNDER_REPAIR`, `NEEDS_REPLACEMENT`, `DECOMMISSIONED`. Risk: `LOW/MEDIUM/HIGH/CRITICAL` как отдельное derived state.
+Asset: `PLANNED`, `ACTIVE`, `DAMAGED`, `UNDER_REPAIR`, `NEEDS_REPLACEMENT`, `DECOMMISSIONED`. риск: `LOW/MEDIUM/HIGH/CRITICAL` как отдельное производное состояние.
 
-### Связанные flow-схемы
+### Связанные процесс-схемы
 
 - [`asset-business-logic.eraserdiagram`](../diagrams/asset-business-logic.eraserdiagram)
 
 ## 7. Полная бизнес-логика
 
-### 7.1. Все операции текущего Service layer
+### 7.1. Все операции текущего сервис слой
 
 | Операция | Назначение | Проверки | Изменения / эффекты |
 |---|---|---|---|
-| `Create` | Создание сущности/факта | validation, auth, uniqueness/текущее состояние | локальная запись; история/outbox/derived effects где предусмотрено |
-| `Get` | Чтение/выборка | ID/filter + access область доступа | только чтение |
-| `List` | Чтение/выборка | ID/filter + access область доступа | только чтение |
-| `Update` | Изменение состояния | текущая сущность + auth + доменные проверки | UPDATE/история/outbox/derived effects |
-| `ChangeStatus` | Доменный transition | текущее состояние + auth | status/история/outbox/побочные эффекты |
-| `Nearby` | Чтение/выборка | ID/filter + access область доступа | только чтение |
-| `Incident` | Создание сущности/факта | validation, auth, uniqueness/текущее состояние | локальная запись; история/outbox/derived effects где предусмотрено |
-| `Repair` | Создание сущности/факта | validation, auth, uniqueness/текущее состояние | локальная запись; история/outbox/derived effects где предусмотрено |
-| `Inspection` | Создание сущности/факта | validation, auth, uniqueness/текущее состояние | локальная запись; история/outbox/derived effects где предусмотрено |
-| `CreatePlan` | Создание сущности/факта | validation, auth, uniqueness/текущее состояние | локальная запись; история/outbox/derived effects где предусмотрено |
-| `Due` | Чтение/выборка | ID/filter + access область доступа | только чтение |
-| `Prediction` | Чтение/выборка | ID/filter + access область доступа | только чтение |
-| `Recalculate` | Изменение состояния | текущая сущность + auth + доменные проверки | UPDATE/история/outbox/derived effects |
+| `Create` | Создание сущности/факта | проверка, auth, уникальность/текущее состояние | локальная запись; история/outbox/производный эффекты где предусмотрено |
+| `Get` | Чтение/выборка | ID/фильтр + доступ область доступа | только чтение |
+| `List` | Чтение/выборка | ID/фильтр + доступ область доступа | только чтение |
+| `Update` | Изменение состояния | текущая сущность + авторизация + доменные проверки | обновление/история/outbox/производный эффекты |
+| `ChangeStatus` | Доменный переход | текущее состояние + авторизация | статус, история, outbox и побочные эффекты |
+| `Nearby` | Чтение/выборка | ID/фильтр + доступ область доступа | только чтение |
+| `Incident` | Создание сущности/факта | проверка, auth, уникальность/текущее состояние | локальная запись; история/outbox/производный эффекты где предусмотрено |
+| `Repair` | Создание сущности/факта | проверка, auth, уникальность/текущее состояние | локальная запись; история/outbox/производный эффекты где предусмотрено |
+| `Inspection` | Создание сущности/факта | проверка, auth, уникальность/текущее состояние | локальная запись; история/outbox/производный эффекты где предусмотрено |
+| `CreatePlan` | Создание сущности/факта | проверка, auth, уникальность/текущее состояние | локальная запись; история/outbox/производный эффекты где предусмотрено |
+| `Due` | Чтение/выборка | ID/фильтр + доступ область доступа | только чтение |
+| `Prediction` | Чтение/выборка | ID/фильтр + доступ область доступа | только чтение |
+| `Recalculate` | Изменение состояния | текущая сущность + авторизация + доменные проверки | обновление/история/outbox/производный эффекты |
 
 Asset Service объединяет реестр инфраструктуры и эксплуатационные факты, из которых строится объяснимый прогноз риска отказа.
 
-### Авторизация write-операций
+### Авторизация запись-операций
 
-Текущий service layer принимает `p bool` для привилегированный access в `Create`, `Update`, `ChangeStatus`, `Incident`, `Repair`, `Inspection`, `CreatePlan`, `Recalculate`. При `p=false` возвращается `ErrForbidden`.
+Текущий сервис слой принимает `p bool` для привилегированный доступ в `Create`, `Update`, `ChangeStatus`, `Incident`, `Repair`, `Inspection`, `CreatePlan`, `Recalculate`. При `p=false` возвращается `ErrForbidden`.
 
-Read methods `Get/List/Nearby/Prediction` не используют этот флаг в service layer; внешний access control должен сохраняться на Gateway.
+чтение методы `Get/List/Nearby/Prediction` не используют этот флаг в сервис слой; внешний доступ управление должен сохраняться на Gateway.
 
 ### Создание объекта
 
-`Create` требует `DepartmentID`, `Name`, `Type`, `Geometry`. `Criticality` должна быть в `0..1`. Repository сохраняет Asset и outbox. Generic PostGIS Geometry позволяет point/line/polygon.
+`Create` требует `DepartmentID`, `Name`, `Type`, `Geometry`. `Criticality` должна быть в `0..1`. репозиторий данных сохраняет Asset и outbox. Generic PostGIS Geometry позволяет точка/line/polygon.
 
 ### Изменение статуса
 
-`ChangeStatus` принимает actor + reason. Repository обновляет Asset, пишет `asset_status_history` и событие. Эксплуатационный переход должен быть объяснимым: кто и почему его сделал.
+`ChangeStatus` принимает actor + reason. репозиторий данных обновляет Asset, пишет `asset_status_history` и событие. Эксплуатационный переход должен быть объяснимым: кто и почему его сделал.
 
-### Incident
+### инцидент
 
-1. Privileged check.
+1. Privileged проверка.
 2. `RecordIncident` сохраняет факт.
 3. Только после успешного persistence запускается `calculate`.
-4. Возвращаются incident и новая prediction.
+4. Возвращаются инцидент и новая prediction.
 
-Если calculation упал после сохранения incident, сам incident остаётся фактом. Нельзя делать вид, что эксплуатации не было; нужен retry/reconciliation derived risk.
+Если расчёт упал после сохранения инцидент, сам инцидент остаётся фактом. Нельзя делать вид, что эксплуатации не было; нужен повторная попытка/сверка и восстановление согласованности производный риск.
 
-### Repair
+### ремонт
 
-Сначала сохраняется завершённый repair и связанные timestamps, затем риск пересчитывается на всей актуальной истории.
+Сначала сохраняется завершённый ремонт и связанные временные метки, затем риск пересчитывается на всей актуальной истории.
 
-### Inspection
+### осмотр
 
 `condition_score` строго `0..1`. После сохранения осмотра риск пересчитывается; последняя condition участвует в формуле.
 
 ### План обслуживания
 
-`CreatePlan` требует привилегированный и `interval_days > 0`. Unique `(asset_id,kind)` предотвращает дубли повторяющегося плана одного типа. `Due` возвращает просроченные/наступившие планы.
+`CreatePlan` требует привилегированный и `interval_days > 0`. уникальный `(asset_id,kind)` предотвращает дубли повторяющегося плана одного типа. `Due` возвращает просроченные/наступившие планы.
 
 ### Формула риска
 
 `calculate` использует `RiskFacts`:
 - criticality;
-- installation year/service life;
-- incidents за 90 дней;
-- repeat failures;
-- overdue inspection;
-- latest condition.
+- установка year/нормативный срок службы;
+- инциденты за 90 дней;
+- повторные отказы;
+- overdue осмотр;
+- последний condition.
 
 ```text
 criticality:                 criticality * 20
@@ -334,64 +334,64 @@ P(90d) = 1 - exp(-score/55)
 
 Это эвристическая, объяснимая модель, а не ML calibration.
 
-### Factors и recommended action
+### факторы и рекомендуемый действие
 
-В `factors` попадают причины: близкий конец service life, повторные failures, overdue inspection, плохая latest condition.
+В `factors` попадают причины: близкий конец нормативный срок службы, повторные сбои, overdue осмотр, плохая последний condition.
 
 Рекомендации:
-- LOW — обычное плановое обслуживание;
-- MEDIUM — сократить interval осмотров;
-- HIGH — приоритетный осмотр и профилактический repair;
-- CRITICAL — немедленный осмотр и planning replacement.
+- низкий — обычное плановое обслуживание;
+- средний — сократить interval осмотров;
+- высокий — приоритетный осмотр и профилактический ремонт;
+- критический — немедленный осмотр и planning replacement.
 
 [Диаграмма вынесена в отдельный `.eraserdiagram`; см. разделы 18–19.]
 
 ### `Prediction`
 
-Сначала читается последняя prediction. Если её нет (`ErrNotFound`), calculation запускается лениво. Новый Asset не обязан иметь prediction до первого запроса или эксплуатационного события.
+Сначала читается последняя prediction. Если её нет (`ErrNotFound`), расчёт запускается лениво. Новый Asset не обязан иметь prediction до первого запроса или эксплуатационного события.
 
 ### `Recalculate`
 
-Privileged bulk operation получает IDs по Department/all и последовательно вызывает `calculate`. Возвращается число успешных пересчётов до первой ошибки. Для большого реестра это кандидат на background batch queue.
+Privileged bulk операция получает IDs по Department/all и последовательно вызывает `calculate`. Возвращается число успешных пересчётов до первой ошибки. Для большого реестра это кандидат на фоновый batch очередь.
 
 ### Ключевые инварианты
 
-- criticality/condition score — `0..1`;
-- risk score — `0..100`;
-- эксплуатационный факт сохраняется независимо от успеха derived calculation;
-- prediction — производное состояние, а не ручной input;
-- `ticket_id/brigade_id/department_id` — logical references;
-- история/outbox сопровождают значимые domain changes.
+- criticality/condition балл — `0..1`;
+- балл риска — `0..100`;
+- эксплуатационный факт сохраняется независимо от успеха производный расчёт;
+- prediction — производное состояние, а не ручной входные данные;
+- `ticket_id/brigade_id/department_id` — логические ссылки;
+- история/outbox сопровождают значимые домен changes.
 
 ## 8. Авторизация
 
-Current handler считает привилегированный роли admin/dispatcher/worker для write methods. Read methods service layer отдельно role не проверяет.
+текущий обработчик считает привилегированный роли администратор/диспетчер/фоновый обработчик для запись методы. чтение методы сервис слой отдельно роль не проверяет.
 
-Gateway-auth не заменяет доменные проверки: владелецship, Department/Brigade область доступа и текущее состояние проверяются там, где сервис владеет моделью.
+Gateway-auth не заменяет доменные проверки: владение, Department/Brigade область доступа и текущее состояние проверяются там, где сервис владеет моделью.
 
 ## 9. Транзакционные границы
 
-Operational fact сохраняется локально; risk recalculation выполняется после него. Outbox сопровождает domain changes.
+эксплуатационный факт сохраняется локально; риск recalculation выполняется после него. outbox сопровождает домен changes.
 
-ACID заканчивается на локальном хранилище сервиса. gRPC/Kafka/S3/SMTP вызовы не являются частью PostgreSQL transaction.
+ACID заканчивается на локальном хранилище сервиса. gRPC/Kafka/S3/SMTP вызовы не являются частью PostgreSQL транзакция.
 
 ## 10. Конкурентный доступ
 
-DB constraints/история локальны; bulk Recalculate последовательный; prediction можно безопасно пересчитать из facts.
+DB ограничения/история локальны; bulk Recalculate последовательный; prediction можно безопасно пересчитать из facts.
 
 ## 11. Идемпотентность
 
-Outbox + детерминированный risk calculation; явной общей idempotency table для всех Asset commands нет.
+outbox + детерминированный расчёт риска; явной общей idempotency таблица для всех Asset commands нет.
 
 ## 12. Kafka
 
 **Публикует:** `assets.events.v1` через outbox.
 
-Основной Asset domain не строится из внешнего Kafka consumer.
+Основной Asset домен не строится из внешнего Kafka потребитель событий.
 
 ## 13. Фоновые обработчики
 
-Outbox relay; Recalculate сейчас command, не отдельная queue.
+outbox relay; Recalculate сейчас command, не отдельная очередь.
 
 ## 14. Внешние зависимости
 
@@ -399,26 +399,26 @@ PostgreSQL/PostGIS; Kafka.
 
 ## 15. Работа при отказах
 
-- Расчёт риска завершается ошибкой после incident persistence: операция сейчас возвращает ошибку после факта; нужна ясная политика транзакций и повторных попыток, чтобы incident не «исчезал».
+- Расчёт риска завершается ошибкой после инцидент persistence: операция сейчас возвращает ошибку после факта; нужна ясная политика транзакций и повторных попыток, чтобы инцидент не «исчезал».
 - Kafka недоступна: outbox выполняет повторные попытки.
-- Некорректная геометрия PostGIS: service/repository должен проверять до вставки или обновления.
+- Некорректная геометрия PostGIS: сервис/репозиторий данных должен проверять до вставки или обновления.
 - Конфликт внешнего идентификатора: ограничение UNIQUE защищает реестр от дубликатов.
 - Bulk Recalculate может быть долгим для большого Реестр объектов; в будущем лучше фоновая пакетная задача.
 
 ## 16. Инварианты
 
 - criticality/condition 0..1;
-- risk 0..100;
-- operational fact не откатывается из-за derived calculation error;
-- prediction derived.
+- риск 0..100;
+- эксплуатационный факт не откатывается из-за производный расчёт error;
+- prediction производный.
 
 ## 17. Особые случаи
 
-Prediction лениво рассчитывается при отсутствии. Incident/Repair/Inspection сначала сохраняют факт. Risk score ограничен 100.
+Prediction лениво рассчитывается при отсутствии. инцидент/ремонт/осмотр сначала сохраняют факт. балл риска ограничен 100.
 
-## 18. Sequence diagrams
+## 18. Диаграммы последовательностей
 
-Eraser DSL не встраивается в Markdown fenced-code, потому что Git Sync показывает такой блок как обычный код. Используются отдельные `.eraserdiagram`:
+Eraser DSL не встраивается в Markdown блок кода, потому что Git синхронный показывает такой блок как обычный код. Используются отдельные `.eraserdiagram`:
 
 - [`asset-business-logic.eraserdiagram`](../diagrams/asset-business-logic.eraserdiagram)
 - [`asset-sequence.eraserdiagram`](../diagrams/asset-sequence.eraserdiagram)
@@ -431,10 +431,10 @@ Eraser DSL не встраивается в Markdown fenced-code, потому �
 
 ## 20. Известные ограничения реализации
 
-- Risk heuristic, не calibrated ML.
-- Analytics Critical counts events, не текущий critical assets.
+- риск heuristic, не calibrated ML.
+- аналитика критический counts события, не текущий критический assets.
 - Bulk Recalculate последовательный.
 
 ---
 
-[К индексу сервисов](README.md) · [Индекс бизнес-логики](../reference/business-logic-index.md) · [Владение данными](../reference/data-владелецship.md)
+[К индексу сервисов](README.md) · [Индекс бизнес-логики](../reference/business-logic-index.md) · [Владение данными](../reference/data-ownership.md)

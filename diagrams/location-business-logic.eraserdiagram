@@ -1,9 +1,9 @@
 sequence-diagram
 typeface clean
 autoNumber on
-Device [icon: radio] > Location [icon: map-pin]: position
-Location > Redis [icon: database]: dedup + sequence + latest + GEO
-Location > Buffer [icon: layers]: enqueue history
-Buffer --> PostGIS [icon: postgresql]: batch history
-SignalMonitor [icon: activity] > Redis: lost-signal transition
-Redis --> Kafka [icon: kafka]: via Redis Stream relay
+Device [icon: radio] > Location [icon: map-pin]: позиция
+Location > Redis [icon: database]: устранение дубликатов + sequence + текущая позиция + GEO
+Location > Buffer [icon: layers]: поставить историю в очередь
+Buffer --> PostGIS [icon: postgresql]: пакетная запись истории
+SignalMonitor [icon: activity] > Redis: переход в состояние потери сигнала
+Redis --> Kafka [icon: kafka]: через ретранслятор Redis Stream

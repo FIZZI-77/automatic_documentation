@@ -6,7 +6,7 @@ Gateway > Report [icon: file-text]: Create(type,format,filter,actor)
 Report > PostgreSQL [icon: postgresql]: INSERT report(PENDING)
 Report > Gateway: report_id
 Worker [icon: cpu] > PostgreSQL: Claim next PENDING FOR UPDATE SKIP LOCKED
-Worker > Analytics [icon: bar-chart-3]: Build dataset
+Worker > Analytics [icon: bar-chart-3]: Build набор данных
 Analytics > Worker: rows
 Worker > Generator [icon: file-cog]: Generate PDF/XLSX/CSV
 Generator > Worker: artifact bytes

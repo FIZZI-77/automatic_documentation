@@ -1,10 +1,10 @@
 # Централизованные логи / ELK
 
-> **Источник истины:** ветка `test`, commit `b944502fd1fd72ad91ab7a8f06851d90e7a5c19e`. Документация сверена с текущим кодом и манифестами Kubernetes.
+> **Источник истины:** ветка `test`, фиксация `b944502fd1fd72ad91ab7a8f06851d90e7a5c19e`. Документация сверена с текущим кодом и манифестами Kubernetes.
 
-## Logging
+## журналирование
 
-Repository содержит манифесты для:
+репозиторий данных содержит манифесты для:
 
 ```text
 Elasticsearch
@@ -12,7 +12,7 @@ Filebeat
 Kibana
 ```
 
-Filebeat читает Kubernetes логи pods:
+Filebeat читает Kubernetes логи поды:
 
 ```text
 /var/log/pods/*/*/*.log*
@@ -22,21 +22,21 @@ Filebeat читает Kubernetes логи pods:
 - разбирает контейнерные логи;
 - декодирует JSON;
 - нормализует уровень логирования;
-- добавляет Kubernetes metadata;
-- удаляет noise от health/metrics;
-- отправляет events в Elasticsearch.
+- добавляет Kubernetes метаданные;
+- удаляет noise от состояние/метрики;
+- отправляет события в Elasticsearch.
 
-Index pattern:
+индекс pattern:
 
 ```text
 logs-automatic-system-YYYY.MM.dd
 ```
 
-## Текущее состояние в production
+## Текущее состояние в продакшен
 
 `k8s/base/logging` существует, но `k8s/overlays/prod/kustomization.yaml` его сейчас не включает.
 
-Следовательно ELK — **реализованный компонент репозитория, but separate/не входит в текущую production-сборку**.
+Следовательно ELK — **реализованный компонент репозитория, but отдельный/не входит в текущую продакшен-сборку**.
 
 ---
 
@@ -46,4 +46,4 @@ logs-automatic-system-YYYY.MM.dd
 ## Связанные разделы
 
 - [Стек наблюдаемости](README.md)
-- [Production Caveats](production-caveats.md)
+- [продакшен Caveats](production-caveats.md)

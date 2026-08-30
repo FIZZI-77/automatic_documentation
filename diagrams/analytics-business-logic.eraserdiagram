@@ -1,8 +1,8 @@
 sequence-diagram
 typeface clean
 autoNumber on
-Kafka [icon: kafka] > Analytics [icon: chart]: domain events
-Analytics > ClickHouse [icon: database]: analytical projection
-Report [icon: file-text] > Analytics: aggregate query
-Analytics > ClickHouse: GROUP BY / time series
-Analytics > Report: dataset
+Kafka [icon: kafka] > Analytics [icon: chart]: доменные события
+Analytics > ClickHouse [icon: database]: аналитическая проекция
+Report [icon: file-text] > Analytics: агрегационный запрос
+Analytics > ClickHouse: GROUP BY / временной ряд
+Analytics > Report: набор данных

@@ -1,7 +1,7 @@
 entity-relationship-diagram
 notation crows-feet
 typeface clean
-position_history [icon: map-pin, color: blue] {
+позиция_history [icon: map-pin, color: blue] {
   recorded_at timestamptz pk
   id uuid pk
   event_id uuid
@@ -11,7 +11,7 @@ position_history [icon: map-pin, color: blue] {
   sequence bigint
   latitude float
   longitude float
-  position geography
+  позиция geography
   speed_kmh float
   heading float
   accuracy_meters float

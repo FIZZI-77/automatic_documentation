@@ -4,7 +4,7 @@ autoNumber on
 Client > Gateway: Confirm reservation
 Gateway > Dispatch: Confirm(operation_id, expected_version)
 Dispatch > PostgreSQL [icon: postgresql]: Load operation
-Dispatch > Ticket: GetTicket and require NEW
+Dispatch > Ticket: GetTicket and требуется статус NEW
 Dispatch > Location: GetCurrentLocation(brigade)
 Dispatch > Routing: CreateRoute
 Routing > Dispatch: route_id

@@ -1,26 +1,26 @@
 # Каталог событий
 
-## Topics с активными производителями
+## topics с активными производителями
 
-| производитель | Topic | Delivery pattern | Main потребители |
+| производитель | topic | доставка pattern | основной потребители |
 |---|---|---|---|
-| Auth | `auth.events.v1` | PostgreSQL Transactional Outbox | configured audit/analytics/notification потребители as applicable |
+| Auth | `auth.events.v1` | PostgreSQL Transactional Outbox | настроен аудит/аналитика/notification потребители as applicable |
 | Profile | `profiles.events.v1` | Transactional Outbox | Brigade проекция |
-| Department | `departments.events.v1` | Transactional Outbox | Notification/Audit/Analytics as configured |
-| Brigade | `brigades.events.v1` | Transactional Outbox | Notification/Audit/Analytics |
-| Ticket | `tickets.events.v1` | Transactional Outbox | Brigade, Routing, SLA, Report, Notification, Analytics, Audit |
-| Location | `locations.events.v1` | Redis Stream relay | Notification/Audit/Analytics as configured |
-| Routing | `routing.events.v1` | Transactional Outbox | Brigade, Ticket, Notification, Audit/Analytics |
-| SLA | `sla.events.v1` | Transactional Outbox | Notification, Analytics, Audit |
-| Report | `reports.events.v1` | Transactional Outbox | Ticket, Notification/Audit/Analytics |
-| Asset | `assets.events.v1` | Transactional Outbox | Analytics/Audit and configured потребители |
+| Department | `departments.events.v1` | Transactional Outbox | Notification/аудит/аналитика as настроен |
+| Brigade | `brigades.events.v1` | Transactional Outbox | Notification/аудит/аналитика |
+| Ticket | `tickets.events.v1` | Transactional Outbox | Brigade, Routing, SLA, Report, Notification, аналитика, аудит |
+| Location | `locations.events.v1` | Redis Stream relay | Notification/аудит/аналитика as настроен |
+| Routing | `routing.events.v1` | Transactional Outbox | Brigade, Ticket, Notification, аудит/аналитика |
+| SLA | `sla.events.v1` | Transactional Outbox | Notification, аналитика, аудит |
+| Report | `reports.events.v1` | Transactional Outbox | Ticket, Notification/аудит/аналитика |
+| Asset | `assets.events.v1` | Transactional Outbox | аналитика/аудит and настроен потребители |
 
-## Topics в конфигурации интеграций без подтверждённого активного производителя
+## topics в конфигурации интеграций без подтверждённого активного производителя
 
 - `dispatch.events.v1`
 - `files.events.v1`
 
-Do not document these as guaranteed active производители until their service bootstrap contains производитель/outbox wiring.
+Не следует документировать их как гарантированно активных производителей, пока инициализация соответствующего сервиса не содержит подключение producer/outbox.
 
 ## Структуры дедупликации на стороне потребителя
 
@@ -29,12 +29,12 @@ Do not document these as guaranteed active производители until thei
 - Routing: `ticket_inbox_events`
 - SLA: `ticket_event_inbox`
 - Notification: `event_inbox`
-- Audit: `UNIQUE(topic,event_id)`
-- Analytics: `ReplacingMergeTree(version)` keyed by `(topic,event_id)`
+- аудит: `UNIQUE(topic,event_id)`
+- аналитика: `ReplacingMergeTree(version)` keyed by `(topic,event_id)`
 
 ## Повторные попытки / DLQ
 
-Repository topic initialization creates `.retry` and `.dlq` variants for:
+репозиторий данных topic initialization creates `.retry` and `.dlq` variants for:
 - `profiles.events.v1`
 - `tickets.events.v1`
 - `routing.events.v1`

@@ -4,7 +4,7 @@ autoNumber on
 Transponder [icon: radio] > Location [icon: server]: RecordPosition(event_id,sequence,coords)
 Location > Redis [icon: redis]: Lua: dedup/order + current hash + mappings + GEO + last_seen
 alt [label: accepted new point] {
-  Location > Buffer [icon: layers]: non-blocking Add(position)
+  Location > Buffer [icon: layers]: non-blocking Add(позиция)
   Location > Transponder: accepted
   par [label: background history flush] {
     Buffer > PostGIS [icon: postgresql]: CopyFrom(batch)

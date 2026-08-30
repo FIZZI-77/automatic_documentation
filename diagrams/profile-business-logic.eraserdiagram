@@ -1,9 +1,9 @@
 sequence-diagram
 typeface clean
 autoNumber on
-Worker [icon: user] > Profile [icon: user]: upload certification
-Profile > PostgreSQL [icon: postgresql]: PENDING certification
-HR [icon: user-check] > Profile: verify
-Profile > PostgreSQL: VERIFIED + skill grants + outbox
+Worker [icon: user] > Profile [icon: user]: загрузить сертификат
+Profile > PostgreSQL [icon: postgresql]: сертификат PENDING
+HR [icon: user-check] > Profile: подтвердить
+Profile > PostgreSQL: VERIFIED + назначения навыков + outbox
 Profile --> Kafka [icon: kafka]: profiles.events.v1
-Kafka --> Brigade [icon: users]: update skill projection
+Kafka --> Brigade [icon: users]: обновить проекцию навыков

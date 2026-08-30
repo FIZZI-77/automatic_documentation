@@ -1,36 +1,36 @@
 # Brigade Service — подробная документация
 
-> **Источник истины:** `automatic_system`, ветка `test`, commit `b944502fd1fd72ad91ab7a8f06851d90e7a5c19e`. Страница построена по текущим models, service/repository, handlers, workers/consumers и migrations.
+> **Источник истины:** `automatic_system`, ветка `test`, фиксация `b944502fd1fd72ad91ab7a8f06851d90e7a5c19e`. Страница построена по текущим модели, сервис/репозиторий данных, обработчики, фоновые обработчики/потребители событий и миграции.
 
 ## 1. Назначение сервиса
 
-Brigade Service — operational доменный контекст рабочих бригад. Он отвечает не просто за CRUD brigades, а за **готовность реального исполнителя к назначению на ticket**.
+Brigade Service — операционный домен рабочих бригад. Он отвечает не просто за операции создания и изменения бригад, а за **готовность реального исполнителя к назначению на заявку**.
 
 Он владеет:
-- brigade aggregate;
-- members и роли внутри brigade;
-- availability каждого member;
+- brigade агрегат;
+- участники и роли внутри brigade;
+- доступность каждого участник;
 - каталог навыков;
 - brigade capabilities;
 - schedule;
-- service zones;
-- state/история;
-- local проекции Profile/Routing/Ticket events.
+- сервис zones;
+- состояние/история;
+- локальный проекции Profile/Routing/Ticket события.
 
 Он **не владеет**:
-- Auth user;
+- Auth пользователь;
 - WorkProfile;
 - Department;
 - Ticket;
-- Route.
+- маршрут.
 
-Их IDs — logical references либо проекции.
+Их IDs — логические ссылки либо проекции.
 
 ## 2. Границы ответственности
 
-**Владеет:** Brigade, members, member roles/availability, skill catalog, brigade skills, schedules, zones, история и локальные Profile/Routing/Ticket projections.
+**Владеет:** Brigade, составом бригад, ролями и доступностью участников, каталогом навыков, навыками бригад, расписаниями, зонами обслуживания, историей и локальными проекциями Profile/Routing/Ticket.
 
-**Не владеет:** WorkProfile, Department, Ticket lifecycle, Route, текущий Location.
+**Не владеет:** WorkProfile, Department, Ticket жизненный цикл, маршрут, текущий Location.
 
 ## 3. Внутреннее устройство
 
@@ -58,11 +58,11 @@ Repository / ports
 DB / external systems
 ```
 
-Handler отвечает за транспортные данные и actor metadata, Service — за бизнес-правила и orchestration, Repository — за атомарные операции хранилища.
+обработчик отвечает за транспортные данные и метаданные инициатора, сервис — за бизнес-правила и оркестрация, репозиторий данных — за атомарные операции хранилища.
 
 ## 4. Доменные сущности
 
-Brigade statuses:
+Brigade статусы:
 
 ```text
 ACTIVE
@@ -77,14 +77,14 @@ ARCHIVED
 
 `ACTIVE` и `AVAILABLE` — не одно и то же. `ACTIVE` описывает жизненный цикл, а `AVAILABLE/BUSY/ON_ROUTE/...` — операционное состояние.
 
-Member availability также отдельна:
+участник доступность также отдельна:
 
 ```text
 AVAILABLE
 UNAVAILABLE
 ```
 
-Поэтому brigade может существовать и быть active, но не быть назначаемой из-за состава, расписания, location или состояния.
+Поэтому brigade может существовать и быть активный, но не быть назначаемой из-за состава, расписания, location или состояния.
 
 ## 5. База данных
 
@@ -93,374 +93,374 @@ UNAVAILABLE
 
 ### `brigades`
 
-Aggregate root бригады.
+агрегат корень бригады.
 
-| Поле | Тип | Ограничения / default | Зачем нужно |
+| Поле | Тип | Ограничения / по умолчанию | Зачем нужно |
 | --- | --- | --- | --- |
 | `id` | `UUID` | PK, gen_random_uuid() | Первичный ключ сущности. |
-| `department_id` | `UUID` | NOT NULL | Логическая ссылка на Department; задаёт organizational boundary. |
+| `department_id` | `UUID` | NOT NULL | Логическая ссылка на Department; задаёт организационную границу. |
 | `name` | `VARCHAR(255)` | NOT NULL | Название бригады. |
-| `description` | `TEXT` | default `''` | Описание. |
-| `status` | `VARCHAR(32)` | default `INACTIVE`, CHECK | `ACTIVE\|INACTIVE\|AVAILABLE\|BUSY\|ON_ROUTE\|ON_SITE\|OFFLINE\|ARCHIVED`. |
-| `specialization` | `VARCHAR(255)` | NULL | Высокоуровневая специализация; не заменяет нормализованные skills. |
-| `created_at` | `TIMESTAMP` | default now() | Время создания записи; используется для аудита, сортировки и политик хранения и типовых запросов. |
-| `updated_at` | `TIMESTAMP` | default now() | Время последнего изменения записи. |
+| `description` | `TEXT` | по умолчанию `''` | Описание. |
+| `status` | `VARCHAR(32)` | по умолчанию `INACTIVE`, CHECK | `ACTIVE\|INACTIVE\|AVAILABLE\|BUSY\|ON_ROUTE\|ON_SITE\|OFFLINE\|ARCHIVED`. |
+| `specialization` | `VARCHAR(255)` | NULL | Высокоуровневая специализация; не заменяет нормализованные навыки. |
+| `created_at` | `TIMESTAMP` | по умолчанию now() | Время создания записи; используется для аудита, сортировки и политик хранения и типовых запросов. |
+| `updated_at` | `TIMESTAMP` | по умолчанию now() | Время последнего изменения записи. |
 | `deactivated_at` | `TIMESTAMP` | NULL | Когда бригада была деактивирована. |
-| `archived_at` | `TIMESTAMP` | NULL | Когда ушла в окончательный archive state. |
+| `archived_at` | `TIMESTAMP` | NULL | Когда ушла в окончательный архив состояние. |
 
 **Индексы и типовые запросы**
 
 - `brigades_department_id_idx` — department выборки в заданном контексте.
-- `brigades_status_idx` — operational availability filtering.
-- Partial UNIQUE `(department_id, lower(name)) WHERE status <> ARCHIVED` — одинаковое active имя нельзя создать дважды, архивное имя можно переиспользовать.
+- `brigades_status_idx` — операционный доступность filtering.
+- частичное ограничение уникальности `(department_id, lower(name)) WHERE status <> ARCHIVED` — одинаковое активный имя нельзя создать дважды, архивное имя можно переиспользовать.
 
 ### `brigade_members`
 
-Текущий состав и operational availability отдельных участников.
+Текущий состав и операционный доступность отдельных участников.
 
-| Поле | Тип | Ограничения / default | Зачем нужно |
+| Поле | Тип | Ограничения / по умолчанию | Зачем нужно |
 | --- | --- | --- | --- |
 | `id` | `UUID` | PK | Первичный ключ сущности. |
-| `brigade_id` | `UUID` | FK → brigades, CASCADE | Логическая ссылка на Brigade Service либо локальный FK, если таблица принадлежит Brigade Service. |
-| `user_id` | `UUID` | NOT NULL | Logical Auth user reference. |
-| `profile_id` | `UUID` | NULL | Logical Profile reference. |
+| `brigade_id` | `UUID` | FK → brigades, CASCADE | Логическая ссылка на Brigade Service либо локальный внешний ключ внутри базы Brigade Service. |
+| `user_id` | `UUID` | NOT NULL | Логическая ссылка на пользователя Auth Service. |
+| `profile_id` | `UUID` | NULL | логический Profile справочник. |
 | `role` | `VARCHAR(32)` | CHECK | `LEAD\|DRIVER\|TECHNICIAN\|TRAINEE`. |
-| `active` | `BOOLEAN` | default true | Soft membership жизненный цикл. |
-| `availability_status` | `VARCHAR(32)` | default `AVAILABLE` | `AVAILABLE\|UNAVAILABLE`; отдельный от brigade status. |
-| `availability_status_changed_at` | `TIMESTAMP` | default now() | Для operational freshness/audit. |
-| `joined_at` | `TIMESTAMP` | default now() | Метка времени доменного события или изменения состояния. |
-| `left_at` | `TIMESTAMP` | NULL | Когда membership закрыто. |
-| `created_at` | `TIMESTAMP` | default now() | Время создания записи; используется для аудита, сортировки и политик хранения и типовых запросов. |
-| `updated_at` | `TIMESTAMP` | default now() | Время последнего изменения записи. |
+| `active` | `BOOLEAN` | по умолчанию истина | Soft членство жизненный цикл. |
+| `availability_status` | `VARCHAR(32)` | по умолчанию `AVAILABLE` | `AVAILABLE\|UNAVAILABLE`; отдельный от brigade статус. |
+| `availability_status_changed_at` | `TIMESTAMP` | по умолчанию now() | Для операционный актуальность/аудит. |
+| `joined_at` | `TIMESTAMP` | по умолчанию now() | Метка времени доменного события или изменения состояния. |
+| `left_at` | `TIMESTAMP` | NULL | Когда членство закрыто. |
+| `created_at` | `TIMESTAMP` | по умолчанию now() | Время создания записи; используется для аудита, сортировки и политик хранения и типовых запросов. |
+| `updated_at` | `TIMESTAMP` | по умолчанию now() | Время последнего изменения записи. |
 
 **Индексы и типовые запросы**
 
-- Partial UNIQUE `(brigade_id,user_id) WHERE active=true` — один active membership пользователя в конкретной brigade.
-- Partial UNIQUE `(brigade_id,profile_id) WHERE active=true` — защита duplicate profile membership.
-- `role`, `availability_status` — readiness queries.
+- частичное ограничение уникальности `(brigade_id,user_id) WHERE active=true` — один активный членство пользователя в конкретной brigade.
+- частичное ограничение уникальности `(brigade_id,profile_id) WHERE active=true` — защита повторный profile членство.
+- `role`, `availability_status` — готовность запросы.
 
 ### `brigade_member_history`
 
-Audit состава бригады.
+аудит состава бригады.
 
-| Поле | Тип | Ограничения / default | Зачем нужно |
+| Поле | Тип | Ограничения / по умолчанию | Зачем нужно |
 | --- | --- | --- | --- |
 | `id` | `UUID` | PK | Первичный ключ сущности. |
-| `brigade_id` | `UUID` | FK → brigades | Логическая ссылка на Brigade Service либо локальный FK, если таблица принадлежит Brigade Service. |
-| `member_id` | `UUID` | NULL, FK → brigade_members SET NULL | История сохраняется даже если member row исчезнет. |
-| `user_id` | `UUID` | NOT NULL | Snapshot user identity. |
-| `profile_id` | `UUID` | NULL | Snapshot profile reference. |
+| `brigade_id` | `UUID` | FK → brigades | Логическая ссылка на Brigade Service либо локальный внешний ключ внутри базы Brigade Service. |
+| `member_id` | `UUID` | NULL, FK → brigade_members набор NULL | История сохраняется даже если участник строка исчезнет. |
+| `user_id` | `UUID` | NOT NULL | снимок состояния пользователь идентификация. |
+| `profile_id` | `UUID` | NULL | снимок состояния profile справочник. |
 | `action` | `VARCHAR(32)` | CHECK | `ADDED\|REMOVED\|ROLE_CHANGED`. |
 | `old_role` | `VARCHAR(32)` | NULL |  |
 | `new_role` | `VARCHAR(32)` | NULL |  |
 | `changed_by_user_id` | `UUID` | NULL | Actor. |
 | `request_id` | `VARCHAR(128)` | NULL | Correlation. |
-| `created_at` | `TIMESTAMP` | default now() | Время создания записи; используется для аудита, сортировки и политик хранения и типовых запросов. |
+| `created_at` | `TIMESTAMP` | по умолчанию now() | Время создания записи; используется для аудита, сортировки и политик хранения и типовых запросов. |
 
 **Индексы и типовые запросы**
 
-- `brigade_id`, `member_id`, `user_id`, `created_at`, `request_id` indexes поддерживают audit queries.
+- `brigade_id`, `member_id`, `user_id`, `created_at`, `request_id` индексы поддерживают аудит запросы.
 
 ### `brigade_member_status_history`
 
-История availability отдельных участников.
+История доступность отдельных участников.
 
-| Поле | Тип | Ограничения / default | Зачем нужно |
+| Поле | Тип | Ограничения / по умолчанию | Зачем нужно |
 | --- | --- | --- | --- |
 | `id` | `UUID` | PK | Первичный ключ сущности. |
-| `brigade_id` | `UUID` | FK → brigades | Логическая ссылка на Brigade Service либо локальный FK, если таблица принадлежит Brigade Service. |
-| `member_id` | `UUID` | NULL, FK → brigade_members SET NULL | Идентификатор связанной сущности. |
-| `user_id` | `UUID` | NOT NULL | Логический/локальный идентификатор пользователя; если FK не объявлен, владелец пользователя находится в Auth Service. |
+| `brigade_id` | `UUID` | FK → brigades | Логическая ссылка на Brigade Service либо локальный внешний ключ внутри базы Brigade Service. |
+| `member_id` | `UUID` | NULL, FK → brigade_members набор NULL | Идентификатор связанной сущности. |
+| `user_id` | `UUID` | NOT NULL | Логический идентификатор пользователя; владельцем пользовательских учётных данных является Auth Service. |
 | `from_status` | `VARCHAR(32)` | NULL |  |
 | `to_status` | `VARCHAR(32)` | NOT NULL |  |
-| `reason` | `TEXT` | default `''` |  |
+| `reason` | `TEXT` | по умолчанию `''` |  |
 | `changed_by_user_id` | `UUID` | NULL | Идентификатор связанной сущности. |
 | `request_id` | `VARCHAR(128)` | NULL | Correlation identifier входного запроса для трассировки цепочки операций. |
-| `created_at` | `TIMESTAMP` | default now() | Время создания записи; используется для аудита, сортировки и политик хранения и типовых запросов. |
+| `created_at` | `TIMESTAMP` | по умолчанию now() | Время создания записи; используется для аудита, сортировки и политик хранения и типовых запросов. |
 
 ### `skills`
 
-Глобальный каталог skills, которым владеет Brigade Service.
+Глобальный каталог навыки, которым владеет Brigade Service.
 
-| Поле | Тип | Ограничения / default | Зачем нужно |
+| Поле | Тип | Ограничения / по умолчанию | Зачем нужно |
 | --- | --- | --- | --- |
 | `id` | `UUID` | PK | Первичный ключ сущности. |
-| `code` | `VARCHAR(100)` | NOT NULL; unique lower(code) | Стабильный machine code skill. |
+| `code` | `VARCHAR(100)` | NOT NULL; уникальный lower(код) | Стабильный machine код навык. |
 | `name` | `VARCHAR(255)` | NOT NULL |  |
-| `description` | `TEXT` | default `''` |  |
-| `active` | `BOOLEAN` | default true | Soft deactivate без разрушения истории. |
-| `created_at` | `TIMESTAMP` | default now() | Время создания записи; используется для аудита, сортировки и политик хранения и типовых запросов. |
-| `updated_at` | `TIMESTAMP` | default now() | Время последнего изменения записи. |
+| `description` | `TEXT` | по умолчанию `''` |  |
+| `active` | `BOOLEAN` | по умолчанию истина | Soft deactivate без разрушения истории. |
+| `created_at` | `TIMESTAMP` | по умолчанию now() | Время создания записи; используется для аудита, сортировки и политик хранения и типовых запросов. |
+| `updated_at` | `TIMESTAMP` | по умолчанию now() | Время последнего изменения записи. |
 
 ### `brigade_skills`
 
 Явные capabilities целой бригады.
 
-| Поле | Тип | Ограничения / default | Зачем нужно |
+| Поле | Тип | Ограничения / по умолчанию | Зачем нужно |
 | --- | --- | --- | --- |
 | `id` | `UUID` | PK | Первичный ключ сущности. |
-| `brigade_id` | `UUID` | FK → brigades | Логическая ссылка на Brigade Service либо локальный FK, если таблица принадлежит Brigade Service. |
-| `skill_id` | `UUID` | FK → skills RESTRICT | Идентификатор связанной сущности. |
-| `active` | `BOOLEAN` | default true | Булевый флаг состояния/поведения. |
-| `created_at` | `TIMESTAMP` | default now() | Время создания записи; используется для аудита, сортировки и политик хранения и типовых запросов. |
-| `updated_at` | `TIMESTAMP` | default now() | Время последнего изменения записи. |
+| `brigade_id` | `UUID` | FK → brigades | Логическая ссылка на Brigade Service либо локальный внешний ключ внутри базы Brigade Service. |
+| `skill_id` | `UUID` | FK → навыки RESTRICT | Идентификатор связанной сущности. |
+| `active` | `BOOLEAN` | по умолчанию истина | Булевый флаг состояния/поведения. |
+| `created_at` | `TIMESTAMP` | по умолчанию now() | Время создания записи; используется для аудита, сортировки и политик хранения и типовых запросов. |
+| `updated_at` | `TIMESTAMP` | по умолчанию now() | Время последнего изменения записи. |
 
 **Индексы и типовые запросы**
 
-- Partial UNIQUE `(brigade_id,skill_id) WHERE active=true` — один active capability.
+- частичное ограничение уникальности `(brigade_id,skill_id) WHERE active=true` — один активный capability.
 
 **Замечания**
 
-Это capability aggregate-level. Он не обязан автоматически равняться union skills всех members; такая политика может быть отдельным business rule.
+Это capability агрегат-level. Он не обязан автоматически равняться union навыки всех участники; такая политика может быть отдельным бизнес-правило.
 
 ### `brigade_schedule`
 
 Рабочие интервалы бригады.
 
-| Поле | Тип | Ограничения / default | Зачем нужно |
+| Поле | Тип | Ограничения / по умолчанию | Зачем нужно |
 | --- | --- | --- | --- |
 | `id` | `UUID` | PK | Первичный ключ сущности. |
-| `brigade_id` | `UUID` | FK → brigades | Логическая ссылка на Brigade Service либо локальный FK, если таблица принадлежит Brigade Service. |
+| `brigade_id` | `UUID` | FK → brigades | Логическая ссылка на Brigade Service либо локальный внешний ключ внутри базы Brigade Service. |
 | `day_of_week` | `SMALLINT` | 1..7 | День недели. |
 | `starts_at` | `TIME` | NOT NULL | Метка времени доменного события или изменения состояния. |
 | `ends_at` | `TIME` | NOT NULL; starts_at != ends_at | Метка времени доменного события или изменения состояния. |
-| `timezone` | `VARCHAR(64)` | default `Europe/Moscow` | Timezone обязательна, иначе расписание неоднозначно. |
-| `active` | `BOOLEAN` | default true | Булевый флаг состояния/поведения. |
+| `timezone` | `VARCHAR(64)` | по умолчанию `Europe/Moscow` | Timezone обязательна, иначе расписание неоднозначно. |
+| `active` | `BOOLEAN` | по умолчанию истина | Булевый флаг состояния/поведения. |
 | `valid_from` | `DATE` | NULL | Начало периода действия schedule. |
 | `valid_to` | `DATE` | NULL; >= valid_from |  |
-| `created_at` | `TIMESTAMP` | default now() | Время создания записи; используется для аудита, сортировки и политик хранения и типовых запросов. |
-| `updated_at` | `TIMESTAMP` | default now() | Время последнего изменения записи. |
+| `created_at` | `TIMESTAMP` | по умолчанию now() | Время создания записи; используется для аудита, сортировки и политик хранения и типовых запросов. |
+| `updated_at` | `TIMESTAMP` | по умолчанию now() | Время последнего изменения записи. |
 
 ### `brigade_status_history`
 
 История машиной состояний brigade.
 
-| Поле | Тип | Ограничения / default | Зачем нужно |
+| Поле | Тип | Ограничения / по умолчанию | Зачем нужно |
 | --- | --- | --- | --- |
 | `id` | `UUID` | PK | Первичный ключ сущности. |
-| `brigade_id` | `UUID` | FK → brigades | Логическая ссылка на Brigade Service либо локальный FK, если таблица принадлежит Brigade Service. |
+| `brigade_id` | `UUID` | FK → brigades | Логическая ссылка на Brigade Service либо локальный внешний ключ внутри базы Brigade Service. |
 | `from_status` | `VARCHAR(32)` | NULL, CHECK |  |
 | `to_status` | `VARCHAR(32)` | NOT NULL, CHECK |  |
-| `reason` | `TEXT` | default `''` |  |
+| `reason` | `TEXT` | по умолчанию `''` |  |
 | `changed_by_user_id` | `UUID` | NULL | Идентификатор связанной сущности. |
 | `request_id` | `VARCHAR(128)` | NULL | Correlation identifier входного запроса для трассировки цепочки операций. |
-| `created_at` | `TIMESTAMP` | default now() | Время создания записи; используется для аудита, сортировки и политик хранения и типовых запросов. |
+| `created_at` | `TIMESTAMP` | по умолчанию now() | Время создания записи; используется для аудита, сортировки и политик хранения и типовых запросов. |
 
 ### `brigade_zones`
 
-PostGIS service areas конкретной brigade.
+PostGIS сервис areas конкретной brigade.
 
-| Поле | Тип | Ограничения / default | Зачем нужно |
+| Поле | Тип | Ограничения / по умолчанию | Зачем нужно |
 | --- | --- | --- | --- |
 | `id` | `UUID` | PK | Первичный ключ сущности. |
-| `brigade_id` | `UUID` | FK → brigades | Логическая ссылка на Brigade Service либо локальный FK, если таблица принадлежит Brigade Service. |
-| `department_id` | `UUID` | NOT NULL | Denormalized logical department для область доступаd geo queries. |
+| `brigade_id` | `UUID` | FK → brigades | Логическая ссылка на Brigade Service либо локальный внешний ключ внутри базы Brigade Service. |
+| `department_id` | `UUID` | NOT NULL | Denormalized логический department для ограниченный по области доступа географический запросы. |
 | `name` | `VARCHAR(255)` | NOT NULL |  |
 | `zone` | `GEOGRAPHY(GEOMETRY,4326)` | NOT NULL; Polygon/MultiPolygon | WGS84 зона обслуживания. |
-| `priority` | `INT` | default 0 | Приоритет overlapping zones. |
-| `active` | `BOOLEAN` | default true | Булевый флаг состояния/поведения. |
-| `created_at` | `TIMESTAMP` | default now() | Время создания записи; используется для аудита, сортировки и политик хранения и типовых запросов. |
-| `updated_at` | `TIMESTAMP` | default now() | Время последнего изменения записи. |
+| `priority` | `INT` | по умолчанию 0 | Приоритет overlapping zones. |
+| `active` | `BOOLEAN` | по умолчанию истина | Булевый флаг состояния/поведения. |
+| `created_at` | `TIMESTAMP` | по умолчанию now() | Время создания записи; используется для аудита, сортировки и политик хранения и типовых запросов. |
+| `updated_at` | `TIMESTAMP` | по умолчанию now() | Время последнего изменения записи. |
 
 **Индексы и типовые запросы**
 
-- `zone` GiST — spatial проверки попадания точки в полигон queries.
-- `department_id`, `brigade_id`, `active`, `priority` — область доступаd selection.
+- `zone` GiST — пространственный проверки попадания точки в полигон запросы.
+- `department_id`, `brigade_id`, `active`, `priority` — ограниченный по области доступа selection.
 
 ### `inbox_events`
 
-Inbox для Profile events.
+входящие события для Profile события.
 
-| Поле | Тип | Ограничения / default | Зачем нужно |
+| Поле | Тип | Ограничения / по умолчанию | Зачем нужно |
 | --- | --- | --- | --- |
 | `event_id` | `UUID` | PK | Уникальный идентификатор события для дедупликации и идемпотентной обработки. |
 | `source_service` | `VARCHAR(100)` | NOT NULL |  |
 | `topic` | `VARCHAR(255)` | NOT NULL | Kafka topic-источник или назначение события. |
-| `partition_id` | `INTEGER` | NOT NULL | Kafka partition, из которой получено событие. |
-| `message_offset` | `BIGINT` | NOT NULL | Kafka offset; вместе с topic/partition используется для дедупликации. |
+| `partition_id` | `INTEGER` | NOT NULL | Kafka партиция, из которой получено событие. |
+| `message_offset` | `BIGINT` | NOT NULL | Kafka offset; вместе с topic/партиция используется для дедупликации. |
 | `event_type` | `VARCHAR(128)` | NOT NULL | Тип доменного/интеграционного события. |
-| `event_version` | `INTEGER` | default 1 |  |
+| `event_version` | `INTEGER` | по умолчанию 1 |  |
 | `occurred_at` | `TIMESTAMPTZ` | NOT NULL | Метка времени доменного события или изменения состояния. |
 | `payload` | `JSONB` | NOT NULL | Сериализованное тело события; JSONB позволяет сохранять контракт события без жёсткой табличной схемы. |
-| `processed_at` | `TIMESTAMPTZ` | default now() | Время, когда потребитель закончил обработку события. |
+| `processed_at` | `TIMESTAMPTZ` | по умолчанию now() | Время, когда потребитель закончил обработку события. |
 
 **Индексы и типовые запросы**
 
-- UNIQUE `(topic,partition_id,message_offset)` — broker-position dedup.
-- `event_id` PK — semantic event dedup.
+- UNIQUE `(topic,partition_id,message_offset)` — брокер-position dedup.
+- `event_id` PK — semantic событие dedup.
 
 ### `brigade_member_skills`
 
-Локальная проекция effective skills членов brigade из Profile events.
+Локальная проекция эффективные навыки членов brigade из Profile события.
 
-| Поле | Тип | Ограничения / default | Зачем нужно |
+| Поле | Тип | Ограничения / по умолчанию | Зачем нужно |
 | --- | --- | --- | --- |
 | `id` | `UUID` | PK | Первичный ключ сущности. |
-| `brigade_id` | `UUID` | FK → brigades | Логическая ссылка на Brigade Service либо локальный FK, если таблица принадлежит Brigade Service. |
+| `brigade_id` | `UUID` | FK → brigades | Логическая ссылка на Brigade Service либо локальный внешний ключ внутри базы Brigade Service. |
 | `member_id` | `UUID` | FK → brigade_members | Идентификатор связанной сущности. |
-| `work_profile_id` | `UUID` | NOT NULL | Source фоновый обработчик profile. |
+| `work_profile_id` | `UUID` | NOT NULL | источник фоновый обработчик profile. |
 | `skill_id` | `UUID` | NOT NULL | Идентификатор связанной сущности. |
-| `source_grant_id` | `UUID` | NOT NULL | ID Profile skill grant. |
+| `source_grant_id` | `UUID` | NOT NULL | ID Profile назначение навыка. |
 | `proficiency_level` | `VARCHAR(100)` | NULL |  |
 | `valid_until` | `TIMESTAMPTZ` | NULL |  |
-| `active` | `BOOLEAN` | default true | Булевый флаг состояния/поведения. |
-| `work_profile_active` | `BOOLEAN` | default true | проекция work-profile жизненный цикл. |
-| `source_occurred_at` | `TIMESTAMPTZ` | NOT NULL | Event ordering/freshness. |
-| `created_at` | `TIMESTAMPTZ` | default now() | Время создания записи; используется для аудита, сортировки и политик хранения и типовых запросов. |
-| `updated_at` | `TIMESTAMPTZ` | default now() | Время последнего изменения записи. |
+| `active` | `BOOLEAN` | по умолчанию истина | Булевый флаг состояния/поведения. |
+| `work_profile_active` | `BOOLEAN` | по умолчанию истина | проекция рабочий-profile жизненный цикл. |
+| `source_occurred_at` | `TIMESTAMPTZ` | NOT NULL | событие ordering/актуальность. |
+| `created_at` | `TIMESTAMPTZ` | по умолчанию now() | Время создания записи; используется для аудита, сортировки и политик хранения и типовых запросов. |
+| `updated_at` | `TIMESTAMPTZ` | по умолчанию now() | Время последнего изменения записи. |
 
 **Индексы и типовые запросы**
 
 - UNIQUE `(member_id,source_grant_id)` — один projected grant.
-- Partial `(brigade_id,skill_id) WHERE active=true` — readiness lookup.
-- `work_profile_id` — rebuild/reconciliation по фоновый обработчик.
+- частичный `(brigade_id,skill_id) WHERE active=true` — готовность lookup.
+- `work_profile_id` — rebuild/сверка и восстановление согласованности по фоновый обработчик.
 
 ### `routing_inbox_events`
 
-Dedup inbox routing events.
+Dedup входящие события routing события.
 
-| Поле | Тип | Ограничения / default | Зачем нужно |
+| Поле | Тип | Ограничения / по умолчанию | Зачем нужно |
 | --- | --- | --- | --- |
 | `event_id` | `UUID` | PK | Уникальный идентификатор события для дедупликации и идемпотентной обработки. |
 | `event_type` | `VARCHAR(128)` | NOT NULL | Тип доменного/интеграционного события. |
 | `topic` | `VARCHAR(255)` | NOT NULL | Kafka topic-источник или назначение события. |
-| `partition_id` | `INT` | NOT NULL | Kafka partition, из которой получено событие. |
-| `message_offset` | `BIGINT` | NOT NULL | Kafka offset; вместе с topic/partition используется для дедупликации. |
+| `partition_id` | `INT` | NOT NULL | Kafka партиция, из которой получено событие. |
+| `message_offset` | `BIGINT` | NOT NULL | Kafka offset; вместе с topic/партиция используется для дедупликации. |
 | `payload` | `JSONB` | NOT NULL | Сериализованное тело события; JSONB позволяет сохранять контракт события без жёсткой табличной схемы. |
-| `processed_at` | `TIMESTAMP` | default now() | Время, когда потребитель закончил обработку события. |
+| `processed_at` | `TIMESTAMP` | по умолчанию now() | Время, когда потребитель закончил обработку события. |
 
 ### `brigade_route_projection`
 
-Текущий route state бригады, полученный асинхронно от Routing.
+Текущий маршрут состояние бригады, полученный асинхронно от Routing.
 
-| Поле | Тип | Ограничения / default | Зачем нужно |
+| Поле | Тип | Ограничения / по умолчанию | Зачем нужно |
 | --- | --- | --- | --- |
-| `brigade_id` | `UUID` | PK, FK → brigades | Одна текущий route проекция на brigade. |
-| `route_id` | `UUID` | NOT NULL, UNIQUE | Route aggregate ID. |
-| `ticket_id` | `UUID` | NOT NULL | Логическая ссылка на Ticket Service либо локальный FK внутри Ticket domain. |
+| `brigade_id` | `UUID` | PK, FK → brigades | Одна текущий маршрут проекция на brigade. |
+| `route_id` | `UUID` | NOT NULL, UNIQUE | маршрут агрегат ID. |
+| `ticket_id` | `UUID` | NOT NULL | Логическая ссылка на Ticket Service либо локальный внешний ключ, если таблица находится в домене Ticket. |
 | `route_status` | `VARCHAR(32)` | CHECK | `PLANNED\|ACTIVE\|COMPLETED\|CANCELLED`. |
-| `revision` | `INT` | NOT NULL | Version для защиты от stale event. |
-| `source_updated_at` | `TIMESTAMPTZ` | NOT NULL | Timestamp source aggregate. |
-| `updated_at` | `TIMESTAMP` | default now() | Когда проекция обновилась. |
+| `revision` | `INT` | NOT NULL | Version для защиты от stale событие. |
+| `source_updated_at` | `TIMESTAMPTZ` | NOT NULL | временная метка источник агрегат. |
+| `updated_at` | `TIMESTAMP` | по умолчанию now() | Когда проекция обновилась. |
 
 ### `ticket_inbox_events`
 
-Dedup inbox ticket жизненный цикл events.
+Dedup входящие события ticket жизненный цикл события.
 
-| Поле | Тип | Ограничения / default | Зачем нужно |
+| Поле | Тип | Ограничения / по умолчанию | Зачем нужно |
 | --- | --- | --- | --- |
 | `event_id` | `UUID` | PK | Уникальный идентификатор события для дедупликации и идемпотентной обработки. |
 | `event_type` | `VARCHAR(128)` | NOT NULL | Тип доменного/интеграционного события. |
 | `topic` | `VARCHAR(255)` | NOT NULL | Kafka topic-источник или назначение события. |
-| `partition_id` | `INT` | NOT NULL | Kafka partition, из которой получено событие. |
-| `message_offset` | `BIGINT` | NOT NULL | Kafka offset; вместе с topic/partition используется для дедупликации. |
+| `partition_id` | `INT` | NOT NULL | Kafka партиция, из которой получено событие. |
+| `message_offset` | `BIGINT` | NOT NULL | Kafka offset; вместе с topic/партиция используется для дедупликации. |
 | `payload` | `JSONB` | NOT NULL | Сериализованное тело события; JSONB позволяет сохранять контракт события без жёсткой табличной схемы. |
-| `processed_at` | `TIMESTAMP` | default now() | Время, когда потребитель закончил обработку события. |
+| `processed_at` | `TIMESTAMP` | по умолчанию now() | Время, когда потребитель закончил обработку события. |
 
 ### Почему модель сделана именно так
 
-Brigade aggregate разделён на membership, skills, schedule, zones и histories; inbox/projection tables устраняют cross-service joins.
+Brigade агрегат разделён на членство, навыки, schedule, zones и histories; входящие события/проекция таблицы устраняют межсервисный joins.
 
-Логические UUID другого сервиса не превращаются в cross-service FK: такая целостность проверяется доменным вызовом, событием или reconciliation.
+Логические UUID другого сервиса не превращаются в межсервисный внешний ключ: такая целостность проверяется доменным вызовом, событием или сверка и восстановление согласованности.
 
 ## 6. Машины состояний
 
-Brigade: `ACTIVE`, `INACTIVE`, `AVAILABLE`, `BUSY`, `ON_ROUTE`, `ON_SITE`, `OFFLINE`, `ARCHIVED`. `AVAILABLE` требует readiness. Member availability — отдельное `AVAILABLE/UNAVAILABLE`.
+Brigade: `ACTIVE`, `INACTIVE`, `AVAILABLE`, `BUSY`, `ON_ROUTE`, `ON_SITE`, `OFFLINE`, `ARCHIVED`. `AVAILABLE` требует готовность. участник доступность — отдельное `AVAILABLE/UNAVAILABLE`.
 
-### Связанные flow-схемы
+### Связанные процесс-схемы
 
 - [`brigade-business-logic.eraserdiagram`](../diagrams/brigade-business-logic.eraserdiagram)
 
 ## 7. Полная бизнес-логика
 
-### 7.1. Все операции текущего Service layer
+### 7.1. Все операции текущего сервис слой
 
 | Операция | Назначение | Проверки | Изменения / эффекты |
 |---|---|---|---|
-| `CreateBrigade` | Создание сущности/факта | validation, auth, uniqueness/текущее состояние | локальная запись; история/outbox/derived effects где предусмотрено |
-| `GetBrigadeByID` | Чтение/выборка | ID/filter + access область доступа | только чтение |
-| `ListBrigades` | Чтение/выборка | ID/filter + access область доступа | только чтение |
-| `UpdateBrigade` | Изменение состояния | текущая сущность + auth + доменные проверки | UPDATE/история/outbox/derived effects |
-| `DeactivateBrigade` | Удаление/деактивация | auth + protective invariants | локальное удаление/изменение состояния + cleanup/event |
-| `ArchiveBrigade` | Доменная операция | validation + authorization | изменение/чтение по service logic |
-| `SetBrigadeStatus` | Доменный transition | текущее состояние + auth | status/история/outbox/побочные эффекты |
-| `GetBrigadeStatusHistory` | Чтение/выборка | ID/filter + access область доступа | только чтение |
-| `GetAvailableBrigades` | Чтение/выборка | ID/filter + access область доступа | только чтение |
-| `CheckBrigadeCanHandleTicket` | Проверка/вычисление | input/dependency validation | обычно read/compute |
-| `AddBrigadeMember` | Доменная операция | validation + authorization | изменение/чтение по service logic |
-| `RemoveBrigadeMember` | Удаление/деактивация | auth + protective invariants | локальное удаление/изменение состояния + cleanup/event |
-| `ChangeBrigadeMemberRole` | Доменный transition | текущее состояние + auth | status/история/outbox/побочные эффекты |
-| `SetBrigadeMemberAvailability` | Доменный transition | текущее состояние + auth | status/история/outbox/побочные эффекты |
-| `ListBrigadeMembers` | Чтение/выборка | ID/filter + access область доступа | только чтение |
-| `GetBrigadeMemberHistory` | Чтение/выборка | ID/filter + access область доступа | только чтение |
-| `GetBrigadeMemberStatusHistory` | Чтение/выборка | ID/filter + access область доступа | только чтение |
-| `GetBrigadeByUserID` | Чтение/выборка | ID/filter + access область доступа | только чтение |
-| `CreateSkill` | Создание сущности/факта | validation, auth, uniqueness/текущее состояние | локальная запись; история/outbox/derived effects где предусмотрено |
-| `UpdateSkill` | Изменение состояния | текущая сущность + auth + доменные проверки | UPDATE/история/outbox/derived effects |
-| `DeactivateSkill` | Удаление/деактивация | auth + protective invariants | локальное удаление/изменение состояния + cleanup/event |
-| `ListSkills` | Чтение/выборка | ID/filter + access область доступа | только чтение |
-| `AddBrigadeSkill` | Доменная операция | validation + authorization | изменение/чтение по service logic |
-| `RemoveBrigadeSkill` | Удаление/деактивация | auth + protective invariants | локальное удаление/изменение состояния + cleanup/event |
-| `ListBrigadeSkills` | Чтение/выборка | ID/filter + access область доступа | только чтение |
-| `SetBrigadeSchedule` | Доменный transition | текущее состояние + auth | status/история/outbox/побочные эффекты |
-| `ListBrigadeSchedule` | Чтение/выборка | ID/filter + access область доступа | только чтение |
-| `CreateBrigadeZone` | Создание сущности/факта | validation, auth, uniqueness/текущее состояние | локальная запись; история/outbox/derived effects где предусмотрено |
-| `UpdateBrigadeZone` | Изменение состояния | текущая сущность + auth + доменные проверки | UPDATE/история/outbox/derived effects |
-| `DeleteBrigadeZone` | Удаление/деактивация | auth + protective invariants | локальное удаление/изменение состояния + cleanup/event |
-| `ListBrigadeZones` | Чтение/выборка | ID/filter + access область доступа | только чтение |
-| `CheckBrigadeCoversPoint` | Проверка/вычисление | input/dependency validation | обычно read/compute |
-| `FindBrigadesByPoint` | Доменная операция | validation + authorization | изменение/чтение по service logic |
+| `CreateBrigade` | Создание сущности/факта | проверка, auth, уникальность/текущее состояние | локальная запись; история/outbox/производный эффекты где предусмотрено |
+| `GetBrigadeByID` | Чтение/выборка | ID/фильтр + доступ область доступа | только чтение |
+| `ListBrigades` | Чтение/выборка | ID/фильтр + доступ область доступа | только чтение |
+| `UpdateBrigade` | Изменение состояния | текущая сущность + авторизация + доменные проверки | обновление/история/outbox/производный эффекты |
+| `DeactivateBrigade` | Удаление/деактивация | авторизация и защитные инварианты | локальное удаление/изменение состояния + очистка/событие |
+| `ArchiveBrigade` | Доменная операция | проверка + авторизация | изменение/чтение по сервис логика |
+| `SetBrigadeStatus` | Доменный переход | текущее состояние + авторизация | статус, история, outbox и побочные эффекты |
+| `GetBrigadeStatusHistory` | Чтение/выборка | ID/фильтр + доступ область доступа | только чтение |
+| `GetAvailableBrigades` | Чтение/выборка | ID/фильтр + доступ область доступа | только чтение |
+| `CheckBrigadeCanHandleTicket` | Проверка/вычисление | входные данные/зависимость проверка | обычно чтение/compute |
+| `AddBrigadeMember` | Доменная операция | проверка + авторизация | изменение/чтение по сервис логика |
+| `RemoveBrigadeMember` | Удаление/деактивация | авторизация и защитные инварианты | локальное удаление/изменение состояния + очистка/событие |
+| `ChangeBrigadeMemberRole` | Доменный переход | текущее состояние + авторизация | статус, история, outbox и побочные эффекты |
+| `SetBrigadeMemberAvailability` | Доменный переход | текущее состояние + авторизация | статус, история, outbox и побочные эффекты |
+| `ListBrigadeMembers` | Чтение/выборка | ID/фильтр + доступ область доступа | только чтение |
+| `GetBrigadeMemberHistory` | Чтение/выборка | ID/фильтр + доступ область доступа | только чтение |
+| `GetBrigadeMemberStatusHistory` | Чтение/выборка | ID/фильтр + доступ область доступа | только чтение |
+| `GetBrigadeByUserID` | Чтение/выборка | ID/фильтр + доступ область доступа | только чтение |
+| `CreateSkill` | Создание сущности/факта | проверка, auth, уникальность/текущее состояние | локальная запись; история/outbox/производный эффекты где предусмотрено |
+| `UpdateSkill` | Изменение состояния | текущая сущность + авторизация + доменные проверки | обновление/история/outbox/производный эффекты |
+| `DeactivateSkill` | Удаление/деактивация | авторизация и защитные инварианты | локальное удаление/изменение состояния + очистка/событие |
+| `ListSkills` | Чтение/выборка | ID/фильтр + доступ область доступа | только чтение |
+| `AddBrigadeSkill` | Доменная операция | проверка + авторизация | изменение/чтение по сервис логика |
+| `RemoveBrigadeSkill` | Удаление/деактивация | авторизация и защитные инварианты | локальное удаление/изменение состояния + очистка/событие |
+| `ListBrigadeSkills` | Чтение/выборка | ID/фильтр + доступ область доступа | только чтение |
+| `SetBrigadeSchedule` | Доменный переход | текущее состояние + авторизация | статус, история, outbox и побочные эффекты |
+| `ListBrigadeSchedule` | Чтение/выборка | ID/фильтр + доступ область доступа | только чтение |
+| `CreateBrigadeZone` | Создание сущности/факта | проверка, auth, уникальность/текущее состояние | локальная запись; история/outbox/производный эффекты где предусмотрено |
+| `UpdateBrigadeZone` | Изменение состояния | текущая сущность + авторизация + доменные проверки | обновление/история/outbox/производный эффекты |
+| `DeleteBrigadeZone` | Удаление/деактивация | авторизация и защитные инварианты | локальное удаление/изменение состояния + очистка/событие |
+| `ListBrigadeZones` | Чтение/выборка | ID/фильтр + доступ область доступа | только чтение |
+| `CheckBrigadeCoversPoint` | Проверка/вычисление | входные данные/зависимость проверка | обычно чтение/compute |
+| `FindBrigadesByPoint` | Доменная операция | проверка + авторизация | изменение/чтение по сервис логика |
 
-Brigade Service владеет Brigade aggregate, участниками, навыками, расписанием и зонами обслуживания. Для Dispatch статус `AVAILABLE` означает фактическую готовность, а не только значение поля.
+Brigade Service владеет Brigade агрегат, участниками, навыками, расписанием и зонами обслуживания. Для Dispatch статус `AVAILABLE` означает фактическую готовность, а не только значение поля.
 
 ### Создание Brigade
 
-1. Валидируется input.
-2. Проверяется actor role/Department область доступа.
-3. Department Service вызывается синхронно; временные ошибки допускают ограниченный retry.
+1. Валидируется входные данные.
+2. Проверяется actor роль/Department область доступа.
+3. Department Service вызывается синхронно; временные ошибки допускают ограниченный повторная попытка.
 4. Department обязан иметь статус `ACTIVE`.
-5. Repository создаёт Brigade; duplicate возвращается как `ErrAlreadyExists`.
+5. репозиторий данных создаёт Brigade; повторный возвращается как `ErrAlreadyExists`.
 
 ### Чтение и область доступа
 
 `GetBrigadeByID`:
-- admin/dispatcher проходят Department-check;
-- worker может читать свою активную Brigade через `GetBrigadeByUserID(OnlyActive=true)`.
+- администратор/диспетчер проходят Department-проверка;
+- фоновый обработчик может читать свою активную Brigade через `GetBrigadeByUserID(OnlyActive=true)`.
 
 `ListBrigades`:
-- admin видит общий набор;
-- dispatcher автоматически ограничивается своим Department;
-- произвольная роль не может обойти organizational область доступа.
+- администратор видит общий набор;
+- диспетчер автоматически ограничивается своим Department;
+- произвольная роль не может обойти организационный область доступа.
 
-### Статус и readiness
+### Статус и готовность
 
 `SetBrigadeStatus` загружает текущую Brigade, проверяет права и запускает `checkStatusReadiness`.
 
-Для перехода в `ACTIVE` repository возвращает причины базовой неготовности. Для `AVAILABLE` дополнительно запрещено исходное состояние `INACTIVE/ARCHIVED`, после чего выполняется более строгий readiness check.
+Для перехода в `ACTIVE` репозиторий данных возвращает причины базовой неготовности. Для `AVAILABLE` дополнительно запрещено исходное состояние `INACTIVE/ARCHIVED`, после чего выполняется более строгий готовность проверка.
 
 [Диаграмма вынесена в отдельный `.eraserdiagram`; см. разделы 18–19.]
 
 ### Добавление участника
 
 `AddBrigadeMember` выполняет цепочку:
-1. Validate input и Brigade область доступа.
-2. Если Profile integration обязательна, отсутствие Profile client → `ErrDependencyUnavailable`.
+1. Validate входные данные и Brigade область доступа.
+2. Если Profile интеграция обязательна, отсутствие Profile клиент → `ErrDependencyUnavailable`.
 3. `Profile.CheckProfileCanJoinBrigade` должен вернуть `allowed=true`.
 4. Из ответа берутся canonical `user_id/work_profile_id`.
-5. Profile отдаёт effective skills.
-6. Skills преобразуются в локальную `brigade_member_skills` projection.
-7. Проверяется, что user ещё не имеет другой активной membership.
-8. Repository транзакционно создаёт membership/история/projection rows.
+5. Profile отдаёт эффективные навыки.
+6. навыки преобразуются в локальную `brigade_member_skills` проекция.
+7. Проверяется, что пользователь ещё не имеет другой активной членство.
+8. репозиторий данных транзакционно создаёт членство/история/проекция строки.
 
-Инвариант: один user не должен одновременно состоять в двух активных Brigade.
+Инвариант: один пользователь не должен одновременно состоять в двух активных Brigade.
 
 ### Удаление участника
 
-`RemoveBrigadeMember` выполняет `checkCanRemoveMember`. Текущие tests отдельно защищают случай удаления последнего активного участника. Активная Brigade не должна остаться формально доступной без рабочего состава.
+`RemoveBrigadeMember` выполняет `checkCanRemoveMember`. Текущие тесты отдельно защищают случай удаления последнего активного участника. Активная Brigade не должна остаться формально доступной без рабочего состава.
 
 ### Роли и доступность участников
 
-`ChangeBrigadeMemberRole` и `SetBrigadeMemberAvailability` проходят через доменные repository-операции и историю, а не прямой SQL patch.
+`ChangeBrigadeMemberRole` и `SetBrigadeMemberAvailability` проходят через доменные репозиторий данных-операции и историю, а не прямой SQL patch.
 
 ### Навыки
 
@@ -470,94 +470,94 @@ Brigade владеет глобальным каталогом `skills` и `brig
 
 Проверка объединяет:
 - Department;
-- status/readiness;
-- required skills;
-- service zone/coordinates;
-- прочие причины repository readiness.
+- статус/готовность;
+- обязательный навыки;
+- сервис zone/coordinates;
+- прочие причины репозиторий данных готовность.
 
 Dispatch вызывает её повторно непосредственно перед Reserve: Preview может устареть из-за параллельного назначения.
 
 ### Расписание и зоны
 
-Archived Brigade не должна получать новые operational settings. `CreateBrigadeZone` дополнительно требует совпадения `zone.department_id == brigade.department_id`. Геопроверки выполняются PostGIS.
+архивный Brigade не должна получать новые операционный settings. `CreateBrigadeZone` дополнительно требует совпадения `zone.department_id == brigade.department_id`. Геопроверки выполняются PostGIS.
 
-### Kafka projections
+### Kafka проекции
 
 Brigade consumes:
-- `profiles.events.v1` — worker/profile skills;
-- `routing.events.v1` — route projection;
-- `tickets.events.v1` — ticket lifecycle.
+- `profiles.events.v1` — фоновый обработчик/profile навыки;
+- `routing.events.v1` — маршрут проекция;
+- `tickets.events.v1` — ticket жизненный цикл.
 
-Inbox/dedup tables позволяют повторно получить Kafka message без повторного применения domain change.
+входящие события/dedup таблицы позволяют повторно получить Kafka message без повторного применения домен change.
 
 ### Ключевые инварианты
 
 - Brigade принадлежит одному Department;
 - создать Brigade можно только в активном Department;
-- `AVAILABLE` требует readiness;
-- archived Brigade не участвует в operational mutations;
-- один user — максимум одна активная membership;
-- нельзя безусловно удалить последнего активного member;
+- `AVAILABLE` требует готовность;
+- архивный Brigade не участвует в операционный mutations;
+- один пользователь — максимум одна активная членство;
+- нельзя безусловно удалить последнего активного участник;
 - zone Department совпадает с Brigade Department;
 - Dispatch повторно валидирует Brigade перед `BUSY`.
 
 ## 8. Авторизация
 
-Основные mutations — admin/dispatcher; dispatcher ограничен ActorDepartmentID. Worker может читать собственную активную Brigade/состав/расписание. Skill catalog mutate — admin.
+Основные mutations — администратор/диспетчер; диспетчер ограничен ActorDepartmentID. фоновый обработчик может читать собственную активную Brigade/состав/расписание. навык каталог mutate — администратор.
 
-Gateway-auth не заменяет доменные проверки: владелецship, Department/Brigade область доступа и текущее состояние проверяются там, где сервис владеет моделью.
+Gateway-auth не заменяет доменные проверки: владение, Department/Brigade область доступа и текущее состояние проверяются там, где сервис владеет моделью.
 
 ## 9. Транзакционные границы
 
-Membership/status/skills/zones/история/outbox — локальные transactions. Profile/Department checks до commit.
+Membership/статус/навыки/zones/история/outbox — локальные транзакции. Profile/Department проверки до фиксация.
 
-ACID заканчивается на локальном хранилище сервиса. gRPC/Kafka/S3/SMTP вызовы не являются частью PostgreSQL transaction.
+ACID заканчивается на локальном хранилище сервиса. gRPC/Kafka/S3/SMTP вызовы не являются частью PostgreSQL транзакция.
 
 ## 10. Конкурентный доступ
 
-Unique active membership + DB constraints. Dispatch повторно делает capability check перед Reserve, потому что Preview может устареть.
+уникальный активный членство + DB ограничения. Dispatch повторно делает capability проверка перед Reserve, потому что Preview может устареть.
 
 ## 11. Идемпотентность
 
-Write-команды используют idempotency; Profile/Routing/Ticket consumers — inbox dedup.
+запись-команды используют idempotency; Profile/Routing/Ticket потребители событий — входящие события dedup.
 
 ## 12. Kafka
 
 **Публикует:** `brigades.events.v1`.
 
-**Получает:** `profiles.events.v1`, `routing.events.v1`, `tickets.events.v1`, обновляет inbox/projections.
+**Получает:** `profiles.events.v1`, `routing.events.v1`, `tickets.events.v1`, обновляет входящие события/проекции.
 
 ## 13. Фоновые обработчики
 
-Outbox relay + три Kafka consumer paths для проекций.
+outbox relay + три Kafka потребитель событий paths для проекций.
 
 ## 14. Внешние зависимости
 
-PostgreSQL/PostGIS; Department Service; Profile Service; Kafka.
+PostgreSQL/PostGIS, Department Service, Profile Service и Kafka.
 
 ## 15. Работа при отказах
 
-- Department/Profile unavailable на write validation: fail closed для создания несогласованной entity.
-- Kafka duplicate: inbox/event ID prevents double проекция update.
-- Kafka out-of-order: route проекция использует `revision/source_updated_at`.
+- Department/Profile недоступен на запись проверка: fail closed для создания несогласованной entity.
+- Kafka повторный: входящие события/событие ID prevents double проекция обновление.
+- Kafka с нарушенным порядком: маршрут проекция использует `revision/source_updated_at`.
 - Stale profile grant: `valid_until`, `active`, `work_profile_active` должны исключать capability.
-- Race двух Dispatch operations: database/Dispatch reservation + brigade переход состояния должны предотвращать double assignment.
-- Archived brigade не должна возвращаться в candidate selection.
+- Race двух Dispatch операции: database/Dispatch reservation + brigade переход состояния должны предотвращать double assignment.
+- архивный brigade не должна возвращаться в candidate selection.
 
 ## 16. Инварианты
 
-- один user максимум в одной активной Brigade;
-- AVAILABLE требует readiness;
+- один пользователь максимум в одной активной Brigade;
+- доступный требует готовность;
 - zone Department совпадает с Brigade Department;
 - capability перепроверяется перед reservation.
 
 ## 17. Особые случаи
 
-Worker read-own-Brigade разрешён отдельно от admin/dispatcher path. Удаление последнего активного member защищено. Profile skills остаются authoritative в Profile.
+фоновый обработчик чтение-own-Brigade разрешён отдельно от администратор/диспетчер path. Удаление последнего активного участник защищено. Profile навыки остаются authoritative в Profile.
 
-## 18. Sequence diagrams
+## 18. Диаграммы последовательностей
 
-Eraser DSL не встраивается в Markdown fenced-code, потому что Git Sync показывает такой блок как обычный код. Используются отдельные `.eraserdiagram`:
+Eraser DSL не встраивается в Markdown блок кода, потому что Git синхронный показывает такой блок как обычный код. Используются отдельные `.eraserdiagram`:
 
 - [`brigade-business-logic.eraserdiagram`](../diagrams/brigade-business-logic.eraserdiagram)
 - [`brigade-sequence-2.eraserdiagram`](../diagrams/brigade-sequence-2.eraserdiagram)
@@ -571,10 +571,10 @@ Eraser DSL не встраивается в Markdown fenced-code, потому �
 
 ## 20. Известные ограничения реализации
 
-- Readiness зависит от быстро меняющихся данных.
-- Нет distributed transaction с Profile/Department.
-- Skill projection eventual-consistent.
+- готовность зависит от быстро меняющихся данных.
+- Нет распределённая транзакция с Profile/Department.
+- навык проекция eventual-consistent.
 
 ---
 
-[К индексу сервисов](README.md) · [Индекс бизнес-логики](../reference/business-logic-index.md) · [Владение данными](../reference/data-владелецship.md)
+[К индексу сервисов](README.md) · [Индекс бизнес-логики](../reference/business-logic-index.md) · [Владение данными](../reference/data-ownership.md)

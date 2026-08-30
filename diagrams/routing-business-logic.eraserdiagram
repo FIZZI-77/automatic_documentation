@@ -2,7 +2,7 @@ sequence-diagram
 typeface clean
 autoNumber on
 Dispatch [icon: git-branch] > Routing [icon: route]: RankCandidates / CreateRoute
-Routing > Valhalla [icon: map]: matrix / route
-Valhalla > Routing: ETA + distance + geometry
-Routing > PostgreSQL [icon: postgresql]: route + revision + outbox
+Routing > Valhalla [icon: map]: матрица / маршрут
+Valhalla > Routing: ETA + расстояние + геометрия
+Routing > PostgreSQL [icon: postgresql]: маршрут + revision + outbox
 Routing --> Kafka [icon: kafka]: routing.events.v1

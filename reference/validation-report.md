@@ -1,47 +1,27 @@
-# Отчёт проверки подробной документации
+# Проверка итогового пакета документации
 
-Generated for the Eraser/GitHub documentation package.
+Этот отчёт сформирован после финального редакторского прохода по русскому тексту.
 
-## Статистика пакета
+## Итог
 
-- Markdown documents: **51**
-- Detailed service documents: **15**
-- Editable `.eraserdiagram` sources: **44**
-- Relative documentation/diagram links checked: **334**
-- Broken relative links: **0**
-- Invalid `.eraserdiagram` headers: **0**
+- Сервисов с полным шаблоном из 20 разделов: **15/15**
+- Markdown-файлов: **54**
+- `.eraserdiagram`: **59**
+- Проверено относительных ссылок: **358**
+- Битых относительных ссылок: **0**
+- Некорректных заголовков `.eraserdiagram`: **0**
+- Страниц сервисов со встроенным Eraser DSL: **0**
+- Найдено известных повреждённых смешанных фрагментов: **0**
 
-## Типы исходников диаграмм
+## Что проверялось
 
-- `cloud-architecture-diagram`: **1**
-- `entity-relationship-diagram`: **15**
-- `flow-chart`: **2**
-- `sequence-diagram`: **26**
+1. Единая структура всех страниц сервисов.
+2. Наличие всех 20 обязательных разделов.
+3. Отсутствие Eraser DSL внутри Markdown-страниц сервисов.
+4. Корректность локальных ссылок на Markdown и `.eraserdiagram`.
+5. Корректность первой строки файлов `.eraserdiagram`.
+6. Отсутствие известных артефактов предыдущих автоматических замен текста.
 
-## Размеры подробных страниц сервисов
+## Результат
 
-| Service | Lines |
-|---|---:|
-| `analytics` | 247 |
-| `asset` | 490 |
-| `audit` | 220 |
-| `auth` | 424 |
-| `brigade` | 577 |
-| `department` | 233 |
-| `dispatch` | 288 |
-| `file` | 280 |
-| `location` | 340 |
-| `notification` | 428 |
-| `profile` | 466 |
-| `report` | 310 |
-| `routing` | 302 |
-| `sla` | 377 |
-| `ticket` | 459 |
-
-## Проверка ссылок
-
-All checked relative Markdown and `.eraserdiagram` links resolve successfully.
-
-## Проверка исходников Eraser
-
-All editable diagram sources begin with a supported Eraser diagram type declaration.
+Пакет прошёл автоматическую структурную проверку. Английский оставлен там, где он является названием технологии, сервиса, метода, поля, таблицы, enum-значения, Kafka topic, SQL-конструкции или другого идентификатора из кода.

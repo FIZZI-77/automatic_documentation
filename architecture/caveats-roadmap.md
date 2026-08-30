@@ -1,93 +1,93 @@
 # Ограничения архитектуры и направления развития
 
-> **Источник истины:** ветка `test`, commit `b944502fd1fd72ad91ab7a8f06851d90e7a5c19e`. Документация сверена с текущим кодом и манифестами Kubernetes.
+> **Источник истины:** ветка `test`, фиксация `b944502fd1fd72ad91ab7a8f06851d90e7a5c19e`. Документация сверена с текущим кодом и манифестами Kubernetes.
 
 ## Известные ограничения архитектуры
 
-Этот раздел отделяет фактическую implementation от красивой target diagram.
+Этот раздел отделяет фактическую реализация от красивой назначение диаграмма.
 
 ## Старая документация по взаимодействиям частично устарела
 
-Старые docs показывают direct calls:
+Старые документация показывают прямой вызовы:
 
 ```text
 Ticket -> Department/Brigade
 Routing -> Location/Brigade
 ```
 
-Current code их не создаёт.
+текущий код их не создаёт.
 
 ## Корневой Kubernetes README частично устарел относительно HA-реализации
 
-`k8s/README.md` всё ещё называет Patroni/Istio/Citus будущим развитием, но current branch уже содержит production HA overlay и mesh манифесты.
+`k8s/README.md` всё ещё называет Patroni/Istio/Citus будущим развитием, но текущий ветка уже содержит продакшен HA overlay и mesh манифесты.
 
-Current Источник истины для production topology:
+текущий Источник истины для продакшен-топология:
 - `k8s/overlays/prod`;
 - `k8s/mesh`;
-- application code.
+- приложение код.
 
-## Istio Ingress разворачивается отдельно
+## Istio входящий трафик разворачивается отдельно
 
-Prod aggregate включает policies, но не ingress resources.
+продакшен агрегат включает политики, но не входящий трафик ресурсы.
 
 ## Kiali устанавливается отдельно
 
-Kiali values есть, но prod aggregate его автоматически не ставит.
+Kiali values есть, но продакшен агрегат его автоматически не ставит.
 
 ## ELK подключается отдельно
 
-Logging манифесты есть, но prod Kustomization сейчас их не включает.
+журналирование манифесты есть, но продакшен Kustomization сейчас их не включает.
 
 ## Долговременное хранение данных наблюдаемости пока не завершено
 
-Prometheus/Grafana/Jaeger current Хранилище не следует считать production incident archive.
+Prometheus/Grafana/Jaeger текущий Хранилище не следует считать продакшен инцидент архив.
 
 ## Метки окружения требуют актуализации
 
-Base телеметрия/logging configs используют `local-ha` / `automatic-system-local`.
+базовый телеметрия/журналирование configs используют `local-ha` / `automatic-system-local`.
 
-## HA для stateless-сервисов реализована не полностью
+## HA для без состояния-сервисов реализована не полностью
 
 API Gateway имеет полноценные HPA/PDB/topology-spread настройки.
 
-Остальные серверная часть Deployments пока не получают одинаковый HA baseline.
+Остальные серверная часть Deployments пока не получают одинаковый HA базовый набор.
 
 ## ClickHouse пока не имеет HA-топологии
 
-Current deployment не реализует Keeper + replicated shards.
+текущий deployment не реализует Keeper + реплицированный шарды.
 
 ## MinIO пока не работает в распределённой HA-конфигурации
 
-MinIO является потенциальным single stateful dependency для files/backups.
+MinIO является потенциальным single с состоянием зависимость для файлы/backups.
 
 ## Изоляция сервисных идентификаторов Istio пока не принудительная
 
-AuthorizationPolicy остаётся AUDIT до per-service ServiceAccounts.
+AuthorizationPolicy остаётся аудит до для каждого сервиса ServiceAccounts.
 
 ---
 
-## Рекомендуемое усиление production-конфигурации
+## Рекомендуемое усиление продакшен-конфигурации
 
-1. Отдельный Kubernetes ServiceAccount для каждого service.
-2. Istio AuthorizationPolicy Принудительное применение по SPIFFE identities.
-3. HPA/PDB/Распределение pods по топологии для critical серверная часть Deployments.
-4. Production persistent observability Хранилище.
-5. Отдельный prod observability overlay.
-6. Включить стек централизованных логов в prod или вынести logs во внешний серверная часть.
-7. Distributed MinIO или external S3.
-8. ClickHouse Keeper + replicated topology при подтверждённой нагрузке.
-9. Регулярные restore drills Platform/PostgreSQL/Citus.
-10. Promotion-by-digest вместо rebuild production artifacts.
-11. Явная production ingress host/certificate configuration.
-12. SLO и alert rules для user workflows.
-13. Failover/chaos tests:
-   - Patroni leader loss;
-   - Kafka broker loss;
-   - Redis master failover;
+1. Отдельный Kubernetes ServiceAccount для каждого сервис.
+2. Istio AuthorizationPolicy Принудительное применение по SPIFFE идентификаторы.
+3. HPA/PDB/Распределение поды по топологии для критический серверная часть Deployments.
+4. продакшен persistent наблюдаемость Хранилище.
+5. Отдельный продакшен наблюдаемость overlay.
+6. Включить стек централизованных логов в продакшен или вынести logs во внешний серверная часть.
+7. распределённый MinIO или внешний S3.
+8. ClickHouse Keeper + реплицированный topology при подтверждённой нагрузке.
+9. Регулярные восстановление проверки платформа/PostgreSQL/Citus.
+10. Promotion-by-digest вместо rebuild продакшен артефакты.
+11. Явная продакшен входящий трафик host/certificate конфигурация.
+12. SLO и alert правила для пользователь процессы.
+13. автоматическое переключение при отказе/хаос тесты:
+   - Patroni лидер потеря;
+   - Kafka брокер потеря;
+   - Redis master автоматическое переключение при отказе;
    - PgBouncer restart;
-   - Valhalla unavailable;
-   - MinIO unavailable;
-   - OTel Collector unavailable.
+   - Valhalla недоступен;
+   - MinIO недоступен;
+   - OTel Collector недоступен.
 
 ---
 
@@ -96,6 +96,6 @@ AuthorizationPolicy остаётся AUDIT до per-service ServiceAccounts.
 
 ## Связанные разделы
 
-- [Production Hardening](../operations/production-hardening.md)
-- [Observability Caveats](../observability/production-caveats.md)
+- [усиление продакшен-конфигурации](../operations/production-hardening.md)
+- [наблюдаемость Caveats](../observability/production-caveats.md)
 - [Documentation Обслуживание](../operations/documentation-maintenance.md)

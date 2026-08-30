@@ -1,27 +1,27 @@
 # Location Service — подробная документация
 
-> **Источник истины:** `automatic_system`, ветка `test`, commit `b944502fd1fd72ad91ab7a8f06851d90e7a5c19e`. Страница построена по текущим models, service/repository, handlers, workers/consumers и migrations.
+> **Источник истины:** `automatic_system`, ветка `test`, фиксация `b944502fd1fd72ad91ab7a8f06851d90e7a5c19e`. Страница построена по текущим модели, сервис/репозиторий данных, обработчики, фоновые обработчики/потребители событий и миграции.
 
 ## 1. Назначение сервиса
 
-Location Service — не просто CRUD координат. Это **real-time операционное состояние service** с двумя разными Хранилище semantics:
+Location Service — не просто CRUD координат. Это **сервис оперативного состояния в реальном времени** с двумя различными моделями хранения:
 
 ```text
 Redis             = latest operational truth
 PostgreSQL/PostGIS = historical durable truth
 ```
 
-Такое разделение оправдано разными workloads:
+Такое разделение оправдано разными нагрузки:
 - Dispatch нужен быстрый текущий location;
 - аналитике/аудиту нужна история;
-- geo queries требуют spatial indexes;
-- высокий поток телеметрия не должен превращать каждую read в тяжёлый SQL query.
+- географический запросы требуют пространственный индексы;
+- высокий поток телеметрия не должен превращать каждую чтение в тяжёлый SQL запрос.
 
 ## 2. Границы ответственности
 
-**Владеет:** текущий positions, device/vehicle mapping, sequence/dedup, GEO, signal state, история и geo zones.
+**Владеет:** текущими позициями, сопоставлением устройств и транспорта, контролем последовательности и дубликатов, GEO-индексом, состоянием сигнала, историей и геозонами.
 
-**Не владеет:** Route, Ticket, Brigade membership.
+**Не владеет:** маршрут, Ticket, Brigade членство.
 
 ## 3. Внутреннее устройство
 
@@ -49,22 +49,22 @@ Repository / ports
 DB / external systems
 ```
 
-Handler отвечает за транспортные данные и actor metadata, Service — за бизнес-правила и orchestration, Repository — за атомарные операции хранилища.
+обработчик отвечает за транспортные данные и метаданные инициатора, сервис — за бизнес-правила и оркестрация, репозиторий данных — за атомарные операции хранилища.
 
 ## 4. Доменные сущности
 
 `Position` содержит:
-- event/device/vehicle/brigade identity;
-- sequence;
+- событие/устройство/vehicle/brigade идентификация;
+- последовательность;
 - coordinates;
-- speed/heading/accuracy/altitude;
-- simulated fзадержку;
-- source and receive timestamps.
+- скорость, направление, точность и высота;
+- признак симуляции;
+- время измерения на устройстве и время получения платформой.
 
 `CurrentLocation` добавляет:
 - `SignalStatus`;
 - `StaleAfter`;
-- duplicate marker.
+- повторный marker.
 
 Subjects:
 
@@ -74,7 +74,7 @@ VEHICLE
 DEVICE
 ```
 
-Signal state:
+сигнал состояние:
 
 ```text
 ONLINE -> STALE -> OFFLINE
@@ -87,104 +87,104 @@ ONLINE -> STALE -> OFFLINE
 
 ### `position_history`
 
-Durable historical телеметрия. Таблица range-partitioned по `recorded_at`.
+надёжно сохраняемый исторический телеметрия. Таблица range-партиционированный по `recorded_at`.
 
-| Поле | Тип | Ограничения / default | Зачем нужно |
+| Поле | Тип | Ограничения / по умолчанию | Зачем нужно |
 | --- | --- | --- | --- |
-| `id` | `UUID` | PK part, default gen_random_uuid() | Уникальный row ID внутри time partitioning scheme. |
-| `event_id` | `UUID` | NOT NULL | телеметрия event identity. |
-| `device_id` | `VARCHAR(128)` | NOT NULL, non-blank | Physical/logical transponder identifier. |
-| `vehicle_id` | `UUID` | NOT NULL | Vehicle identity. |
-| `brigade_id` | `UUID` | NOT NULL | Brigade whose vehicle/device produced point. |
-| `sequence` | `BIGINT` | >0 | Monotonic per-device sequence для order validation. |
+| `id` | `UUID` | часть первичного ключа; по умолчанию `gen_random_uuid()` | Уникальный ID строки внутри схемы временного партиционирования. |
+| `event_id` | `UUID` | NOT NULL | Идентификатор события телеметрии. |
+| `device_id` | `VARCHAR(128)` | NOT NULL, непустое значение | физический или логический идентификатор транспондера. |
+| `vehicle_id` | `UUID` | NOT NULL | идентификатор транспортного средства. |
+| `brigade_id` | `UUID` | NOT NULL | Brigade whose vehicle/устройство produced точка. |
+| `sequence` | `BIGINT` | >0 | монотонный per-устройство последовательность для порядок проверка. |
 | `latitude` | `DOUBLE PRECISION` | -90..90 |  |
 | `longitude` | `DOUBLE PRECISION` | -180..180 |  |
-| `position` | `GEOGRAPHY(POINT,4326)` | GENERATED STORED | Spatial representation generated from lon/lat for PostGIS queries. |
-| `speed_kmh` | `DOUBLE PRECISION` | >=0, default 0 |  |
+| `position` | `GEOGRAPHY(POINT,4326)` | GENERATED STORED | Пространственное представление, автоматически вычисляемое из долготы и широты для запросов PostGIS. |
+| `speed_kmh` | `DOUBLE PRECISION` | >=0, по умолчанию 0 |  |
 | `heading` | `DOUBLE PRECISION` | 0 <= heading < 360 |  |
-| `accuracy_meters` | `DOUBLE PRECISION` | >=0 | Reported GPS accuracy. |
+| `accuracy_meters` | `DOUBLE PRECISION` | >=0 | заявленный GPS accuracy. |
 | `altitude_meters` | `DOUBLE PRECISION` | NULL |  |
-| `simulated` | `BOOLEAN` | default false | Отличает simulator traffic от real device телеметрия. |
-| `recorded_at` | `TIMESTAMPTZ` | PK part | Время измерения на source/device. |
-| `received_at` | `TIMESTAMPTZ` | default now() | Время приёма серверная часть-ом; позволяет измерять transport задержку. |
+| `simulated` | `BOOLEAN` | по умолчанию ложь | Отличает simulator traffic от real устройство телеметрия. |
+| `recorded_at` | `TIMESTAMPTZ` | PK part | Время измерения на источник/устройство. |
+| `received_at` | `TIMESTAMPTZ` | по умолчанию now() | Время приёма серверная часть-ом; позволяет измерять transport задержку. |
 
 **Индексы и типовые запросы**
 
-- Partitioning `RANGE(recorded_at)` + monthly partitions.
-- `(recorded_at,event_id)` unique — dedup в partitioned table.
-- `(recorded_at,device_id,sequence)` unique — sequence uniqueness.
+- Partitioning `RANGE(recorded_at)` + месячный партиции.
+- `(recorded_at,event_id)` уникальный — dedup в партиционированный таблица.
+- `(recorded_at,device_id,sequence)` уникальный — последовательность уникальность.
 - `(brigade_id,recorded_at DESC)` — brigade история.
-- `vehicle_id`, `device_id` история indexes.
+- `vehicle_id`, `device_id` история индексы.
 - `received_at DESC` — ingestion diagnostics.
-- GiST(position) — spatial queries.
+- GiST(position) — пространственный запросы.
 
 **Замечания**
 
-Migration содержит `ensure_position_history_partitions(months_ahead)` и default partition. Это снижает риск failed insert при отсутствии будущей monthly partition.
+Migration содержит `ensure_position_history_partitions(months_ahead)` и по умолчанию партиция. Это снижает риск неуспешный insert при отсутствии будущей месячный партиция.
 
 ### `geo_zones`
 
 Department-level PostGIS zones.
 
-| Поле | Тип | Ограничения / default | Зачем нужно |
+| Поле | Тип | Ограничения / по умолчанию | Зачем нужно |
 | --- | --- | --- | --- |
 | `id` | `UUID` | PK | Первичный ключ сущности. |
-| `department_id` | `UUID` | NOT NULL | Logical Department reference. |
+| `department_id` | `UUID` | NOT NULL | логический Department справочник. |
 | `name` | `VARCHAR(255)` | NOT NULL, 1..255 |  |
-| `zone` | `GEOGRAPHY(GEOMETRY,4326)` | Polygon/MultiPolygon, ST_IsValid | Service/administrative boundary. |
-| `active` | `BOOLEAN` | default true | Логическое отключение. |
-| `created_at` | `TIMESTAMPTZ` | default now() | Время создания записи; используется для аудита, сортировки и политик хранения и типовых запросов. |
-| `updated_at` | `TIMESTAMPTZ` | default now() | Время последнего изменения записи. |
+| `zone` | `GEOGRAPHY(GEOMETRY,4326)` | Polygon/MultiPolygon, ST_IsValid | сервис/administrative boundary. |
+| `active` | `BOOLEAN` | по умолчанию истина | Логическое отключение. |
+| `created_at` | `TIMESTAMPTZ` | по умолчанию now() | Время создания записи; используется для аудита, сортировки и политик хранения и типовых запросов. |
+| `updated_at` | `TIMESTAMPTZ` | по умолчанию now() | Время последнего изменения записи. |
 
 **Индексы и типовые запросы**
 
 - `department_id` — выборки в заданном контексте.
-- Partial UNIQUE `(department_id,lower(name)) WHERE active=true`.
+- частичное ограничение уникальности `(department_id,lower(name)) WHERE active=true`.
 - GiST(zone) — проверки попадания точки в полигон.
 
 ### Почему модель сделана именно так
 
-Redis оптимизирован под миллисекундный текущий/GEO read, PostGIS — под исторические и пространственные запросы.
+Redis оптимизирован под миллисекундный текущий/географический чтение, PostGIS — под исторические и пространственные запросы.
 
-Логические UUID другого сервиса не превращаются в cross-service FK: такая целостность проверяется доменным вызовом, событием или reconciliation.
+Логические UUID другого сервиса не превращаются в межсервисный внешний ключ: такая целостность проверяется доменным вызовом, событием или сверка и восстановление согласованности.
 
 ## 6. Машины состояний
 
-Signal: `ONLINE -> STALE -> OFFLINE`. Current config: stale после 5m, offline после 10m.
+сигнал: `ONLINE -> STALE -> OFFLINE`. текущий config: stale после 5m, offline после 10m.
 
-### Связанные flow-схемы
+### Связанные процесс-схемы
 
 - [`location-business-logic.eraserdiagram`](../diagrams/location-business-logic.eraserdiagram)
 
 ## 7. Полная бизнес-логика
 
-### 7.1. Все операции текущего Service layer
+### 7.1. Все операции текущего сервис слой
 
 | Операция | Назначение | Проверки | Изменения / эффекты |
 |---|---|---|---|
-| `RecordPosition` | Доменная операция | validation + authorization | изменение/чтение по service logic |
-| `GetCurrentLocation` | Чтение/выборка | ID/filter + access область доступа | только чтение |
-| `GetCurrentLocations` | Чтение/выборка | ID/filter + access область доступа | только чтение |
-| `ListPositionHistory` | Чтение/выборка | ID/filter + access область доступа | только чтение |
-| `FindNearbyBrigades` | Доменная операция | validation + authorization | изменение/чтение по service logic |
-| `DetectLostSignals` | Фоновая обработка | claim/due/текущее состояние | transition/event/retry |
-| `CreateGeoZone` | Создание сущности/факта | validation, auth, uniqueness/текущее состояние | локальная запись; история/outbox/derived effects где предусмотрено |
-| `UpdateGeoZone` | Изменение состояния | текущая сущность + auth + доменные проверки | UPDATE/история/outbox/derived effects |
-| `DeleteGeoZone` | Удаление/деактивация | auth + protective invariants | локальное удаление/изменение состояния + cleanup/event |
-| `ListGeoZones` | Чтение/выборка | ID/filter + access область доступа | только чтение |
-| `CheckPointInZones` | Проверка/вычисление | input/dependency validation | обычно read/compute |
+| `RecordPosition` | Доменная операция | проверка + авторизация | изменение/чтение по сервис логика |
+| `GetCurrentLocation` | Чтение/выборка | ID/фильтр + доступ область доступа | только чтение |
+| `GetCurrentLocations` | Чтение/выборка | ID/фильтр + доступ область доступа | только чтение |
+| `ListPositionHistory` | Чтение/выборка | ID/фильтр + доступ область доступа | только чтение |
+| `FindNearbyBrigades` | Доменная операция | проверка + авторизация | изменение/чтение по сервис логика |
+| `DetectLostSignals` | Фоновая обработка | захват/due/текущее состояние | переход/событие/повторная попытка |
+| `CreateGeoZone` | Создание сущности/факта | проверка, auth, уникальность/текущее состояние | локальная запись; история/outbox/производный эффекты где предусмотрено |
+| `UpdateGeoZone` | Изменение состояния | текущая сущность + авторизация + доменные проверки | обновление/история/outbox/производный эффекты |
+| `DeleteGeoZone` | Удаление/деактивация | авторизация и защитные инварианты | локальное удаление/изменение состояния + очистка/событие |
+| `ListGeoZones` | Чтение/выборка | ID/фильтр + доступ область доступа | только чтение |
+| `CheckPointInZones` | Проверка/вычисление | входные данные/зависимость проверка | обычно чтение/compute |
 
 Location Service разделяет оперативное состояние и долговременную историю: Redis отвечает на «где Brigade сейчас?», PostgreSQL/PostGIS — на исторические и пространственные запросы.
 
 ### `RecordPosition`
 
 1. `PositionInput.Validate` проверяет identifiers/coordinates.
-2. Repository `SaveCurrentLocation` атомарно применяет dedup/sequence и обновляет Redis state.
-3. Repository возвращает флаг `Duplicate`.
+2. репозиторий данных `SaveCurrentLocation` атомарно применяет dedup/последовательность и обновляет Redis состояние.
+3. репозиторий данных возвращает флаг `Duplicate`.
 4. Только новая позиция добавляется в история buffer.
-5. Ошибка история buffer является best-effort failure: уже сохранённая текущий position не откатывается.
+5. Ошибка история buffer является best-effort сбой: уже сохранённая текущий position не откатывается.
 
-Это сознательная приоритизация operational correctness для Dispatch.
+Это сознательная приоритизация операционный correctness для Dispatch.
 
 ### Дедупликация и порядок
 
@@ -193,31 +193,31 @@ Location Service разделяет оперативное состояние и
 - `recorded_at` — время измерения устройством.
 - `received_at` — время приёма платформой.
 
-### Redis hot state
+### Redis оперативное состояние
 
-Одно событие обновляет последнюю позицию, device/vehicle mapping, GEO index, sequence, `last_seen` и signal state. Dispatch использует `AllowStale=false`, поэтому устаревшая телеметрия не должна считаться пригодной для назначения.
+Одно событие обновляет последнюю позицию, устройство/vehicle mapping, географический индекс, последовательность, `last_seen` и сигнал состояние. Dispatch использует `AllowStale=false`, поэтому устаревшая телеметрия не должна считаться пригодной для назначения.
 
-### History worker
+### история фоновый обработчик
 
 - bounded memory buffer;
-- batch write в PostgreSQL/PostGIS;
+- batch запись в PostgreSQL/PostGIS;
 - periodic flush;
 - graceful shutdown flush.
 
 Текущий K8s config: capacity 10000, batch 500, flush 5s.
 
-### Partition manager
+### партиция manager
 
-Отдельный worker заранее создаёт будущие месячные partitions истории и периодически проверяет их наличие. Это часть runtime, а не ручная операция DBA каждый месяц.
+Отдельный фоновый обработчик заранее создаёт будущие месячные партиции истории и периодически проверяет их наличие. Это часть выполнение, а не ручная операция DBA каждый месяц.
 
 ### Потеря сигнала
 
-Signal monitor запускает `DetectLostSignals`.
+сигнал monitor запускает `DetectLostSignals`.
 
 Текущий K8s config:
 - `SIGNAL_STALE_AFTER=5m`;
 - `SIGNAL_OFFLINE_AFTER=10m`;
-- scan interval 5s.
+- проверка interval 5s.
 
 Логическая цепочка:
 
@@ -229,63 +229,63 @@ ONLINE -> STALE -> OFFLINE
 
 ### Redis Stream → Kafka
 
-1. Lost-signal event добавляется в `locations:events`.
-2. `streamrelay` читает consumer group.
+1. Lost-сигнал событие добавляется в `locations:events`.
+2. `streamrelay` читает группа потребителей.
 3. Публикует в `locations.events.v1`.
 4. Только после успешной Kafka publication выполняет `XACK/XDEL`.
 
 [Диаграмма вынесена в отдельный `.eraserdiagram`; см. разделы 18–19.]
 
-### Geo zones
+### географический zones
 
-Создание/изменение/удаление разрешено `admin`, `system_admin`, `dispatcher`. Validation выполняется до authorization. Пространственные проверки выполняются PostGIS.
+Создание/изменение/удаление разрешено `admin`, `system_admin`, `dispatcher`. проверка выполняется до авторизация. Пространственные проверки выполняются PostGIS.
 
 ### Redis Sentinel
 
-При `REDIS_MASTER_NAME + REDIS_SENTINEL_ADDRS` используется `redis.NewFailoverClient`. Location спрашивает Sentinel о текущем master вместо жёсткой привязки клиента к одному pod.
+При `REDIS_MASTER_NAME + REDIS_SENTINEL_ADDRS` используется `redis.NewFailoverClient`. Location спрашивает Sentinel о текущем master вместо жёсткой привязки клиента к одному под.
 
-Топология: initial master + 2 replicas + 3 Sentinel, quorum 2.
+Топология: initial master + 2 реплики + 3 Sentinel, quorum 2.
 
-Ограничение текущих manifests: replicas стартуют со статическим `--replicaof redis-location-master`; после failover и пересоздания pod role-bootstrap требует дополнительного hardening/operator-based решения.
+Ограничение текущих manifests: реплики стартуют со статическим `--replicaof redis-location-master`; после автоматическое переключение при отказе и пересоздания под роль-инициализация требует дополнительного усиление надёжности и безопасности/operator-based решения.
 
 ### Ключевые инварианты
 
-- старый sequence не перезаписывает новый;
-- duplicate event не создаёт вторую история row;
-- проблема история storage не отменяет текущий Redis state;
+- старый последовательность не перезаписывает новый;
+- повторное событие не создаёт вторую история строка;
+- проблема история storage не отменяет текущий Redis состояние;
 - stale/offline позиция не используется Dispatch как fresh;
-- lost-signal event создаётся на переходе, а не на каждом scan;
-- event не удаляется из Redis Stream до Kafka acknowledgement.
+- потеря сигнала событие создаётся на переходе, а не на каждом проверка;
+- событие не удаляется из Redis Stream до Kafka acknowledgement.
 
 ## 8. Авторизация
 
-Geo zone mutate: admin/system_admin/dispatcher. Telemetry ingest может требовать transponder API key. gRPC read actor context приходит от Gateway.
+географический zone mutate: администратор/system_admin/диспетчер. Telemetry ingest может требовать transponder API ключ. gRPC чтение контекст инициатора приходит от Gateway.
 
-Gateway-auth не заменяет доменные проверки: владелецship, Department/Brigade область доступа и текущее состояние проверяются там, где сервис владеет моделью.
+Gateway-auth не заменяет доменные проверки: владение, Department/Brigade область доступа и текущее состояние проверяются там, где сервис владеет моделью.
 
 ## 9. Транзакционные границы
 
-Redis hot state обновляется атомарно; PostGIS история пишется отдельно batch worker-ом; lost-signal uses Redis Stream before Kafka.
+Оперативное состояние Redis обновляется атомарно; история PostGIS записывается отдельно пакетным фоновым обработчиком; событие потери сигнала сначала сохраняется в Redis Stream и только затем публикуется в Kafka.
 
-ACID заканчивается на локальном хранилище сервиса. gRPC/Kafka/S3/SMTP вызовы не являются частью PostgreSQL transaction.
+ACID заканчивается на локальном хранилище сервиса. gRPC/Kafka/S3/SMTP вызовы не являются частью PostgreSQL транзакция.
 
 ## 10. Конкурентный доступ
 
-`event_id` + monotonic `sequence` не позволяют duplicate/old event перезаписать текущее состояние.
+`event_id` + монотонный `sequence` не позволяют повторный/old событие перезаписать текущее состояние.
 
 ## 11. Идемпотентность
 
-Telemetry idempotency — event_id/sequence; Stream consumer group + stable event identity для relay.
+Telemetry idempotency — event_id/последовательность; Stream группа потребителей + stable идентификатор события для relay.
 
 ## 12. Kafka
 
-**Публикует:** `locations.events.v1` для lost-signal через Redis Stream relay.
+**Публикует:** `locations.events.v1` для потеря сигнала через Redis Stream relay.
 
 Основная телеметрия Kafka не использует.
 
 ## 13. Фоновые обработчики
 
-History writer, partition manager, signal monitor, Redis Stream -> Kafka relay.
+история writer, партиция manager, сигнал monitor, Redis Stream -> Kafka relay.
 
 ## 14. Внешние зависимости
 
@@ -293,27 +293,27 @@ Redis + Sentinel; PostgreSQL/PostGIS; Kafka; transponder clients.
 
 ## 15. Работа при отказах
 
-- Redis unavailable: нельзя silently принять последнее состояние, если его негде сохранить; policy должна быть fail/recovery.
-- PostgreSQL unavailable: Текущее состояние может продолжить жить в Redis, но история degradation необходимо алертить.
-- History buffer full: потеря historical point, но не оперативное состояние.
-- Kafka unavailable: событие потери сигналаs остаются в Redis Stream.
-- потребитель duplicate: event ID должен обеспечивать idempotency.
-- Clock skew device vs серверная часть можно видеть по `recorded_at` vs `received_at`.
+- Redis недоступен: нельзя silently принять последнее состояние, если его негде сохранить; политика должна быть fail/recovery.
+- PostgreSQL недоступен: Текущее состояние может продолжить жить в Redis, но история degradation необходимо алертить.
+- история buffer полное: потеря исторический точка, но не оперативное состояние.
+- Kafka недоступен: событие потери сигнала остаются в Redis Stream.
+- потребитель повторный: событие ID должен обеспечивать idempotency.
+- Clock skew устройство vs серверная часть можно видеть по `recorded_at` vs `received_at`.
 
 ## 16. Инварианты
 
-- old sequence не перезаписывает new;
-- duplicate не создаёт вторую история;
+- более старое значение `sequence` не перезаписывает более новое состояние;
+- повторный не создаёт вторую история;
 - stale/offline не считается свежим для Dispatch;
-- Stream event удаляется после Kafka ack.
+- Stream событие удаляется после Kafka ack.
 
 ## 17. Особые случаи
 
-`recorded_at` устройства != `received_at` платформы. Hot state приоритетнее история persistence для operational path.
+`recorded_at` устройства != `received_at` платформы. оперативное состояние приоритетнее история persistence для операционный path.
 
-## 18. Sequence diagrams
+## 18. Диаграммы последовательностей
 
-Eraser DSL не встраивается в Markdown fenced-code, потому что Git Sync показывает такой блок как обычный код. Используются отдельные `.eraserdiagram`:
+Eraser DSL не встраивается в Markdown блок кода, потому что Git синхронный показывает такой блок как обычный код. Используются отдельные `.eraserdiagram`:
 
 - [`location-architecture.eraserdiagram`](../diagrams/location-architecture.eraserdiagram)
 - [`location-business-logic.eraserdiagram`](../diagrams/location-business-logic.eraserdiagram)
@@ -328,10 +328,10 @@ Eraser DSL не встраивается в Markdown fenced-code, потому �
 
 ## 20. Известные ограничения реализации
 
-- History best-effort.
-- Static replica bootstrap после Sentinel failover требует hardening.
-- Redis не заменяет archive.
+- история best-effort.
+- Static реплика инициализация после Sentinel автоматическое переключение при отказе требует усиление надёжности и безопасности.
+- Redis не заменяет архив.
 
 ---
 
-[К индексу сервисов](README.md) · [Индекс бизнес-логики](../reference/business-logic-index.md) · [Владение данными](../reference/data-владелецship.md)
+[К индексу сервисов](README.md) · [Индекс бизнес-логики](../reference/business-logic-index.md) · [Владение данными](../reference/data-ownership.md)

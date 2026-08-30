@@ -1,10 +1,10 @@
-# PostgreSQL Platform и PgBouncer
+# PostgreSQL платформа и PgBouncer
 
-> **Источник истины:** ветка `test`, commit `b944502fd1fd72ad91ab7a8f06851d90e7a5c19e`. Документация сверена с текущим кодом и манифестами Kubernetes.
+> **Источник истины:** ветка `test`, фиксация `b944502fd1fd72ad91ab7a8f06851d90e7a5c19e`. Документация сверена с текущим кодом и манифестами Kubernetes.
 
-## PostgreSQL Platform
+## PostgreSQL платформа
 
-Production overlay вводит единую HA-платформу PostgreSQL.
+продакшен-overlay вводит единую HA-платформу PostgreSQL.
 
 Topology:
 
@@ -13,9 +13,9 @@ postgres-platform
 replicas: 3
 ```
 
-Patroni обеспечивает leader election и replication.
+Patroni обеспечивает лидер выбор и репликация.
 
-Services:
+сервисы:
 
 ```text
 postgres-platform-nodes
@@ -23,11 +23,11 @@ postgres-platform-primary
 postgres-platform-replicas
 ```
 
-Pod anti-affinity размещает Patroni members на разных Kubernetes hosts.
+под anti-affinity размещает Patroni участники на разных Kubernetes узлы.
 
 ## Владение базами данных
 
-Platform cluster обслуживает логические базы данных следующих services:
+платформа кластер обслуживает логические базы данных следующих сервисы:
 
 - Auth;
 - Department;
@@ -36,22 +36,22 @@ Platform cluster обслуживает логические базы данны
 - Location;
 - Routing;
 - Dispatch;
-- File;
+- файл;
 - SLA;
 - Notification;
-- Audit;
+- аудит;
 - Report;
 - Asset.
 
-Каждый service сохраняет логическое владение своей database.
+Каждый сервис сохраняет логическое владение своей database.
 
-Production standalone base Postgres StatefulSets патчатся в:
+продакшен отдельный базовый Postgres StatefulSets патчатся в:
 
 ```text
 replicas: 0
 ```
 
-чтобы не конкурировать с HA platform.
+чтобы не конкурировать с HA платформа.
 
 ## Текущие базовые ресурсы Patroni
 
@@ -65,7 +65,7 @@ limits:
   memory: 8Gi
 ```
 
-Platform PVC:
+платформа PVC:
 
 ```text
 200Gi
@@ -86,7 +86,7 @@ whenScaled: Retain
 
 Клиенты БД проходят через PgBouncer.
 
-Logical endpoints:
+логический точки подключения:
 
 ```text
 pgbouncer-platform-primary
@@ -98,12 +98,12 @@ pgbouncer-ticket-replicas
 
 Purpose:
 - пулинг соединений;
-- control of рост числа подключений к БД;
+- управление of рост числа подключений к БД;
 - разделение записи и чтения.
 
-Primary endpoint используется для writes.
+основной точка подключения используется для записи.
 
-Replica endpoint используется сервисами с separate read pool.
+реплика точка подключения используется сервисами с отдельный чтение пул.
 
 ---
 
@@ -112,6 +112,6 @@ Replica endpoint используется сервисами с separate read po
 
 ## Связанные разделы
 
-- [Ticket Citus Cluster](ticket-citus.md)
+- [Ticket Citus кластер](ticket-citus.md)
 - [Резервное копирование и восстановление](backup-recovery.md)
 - [Отказоустойчивость и высокая доступность](../architecture/reliability-ha.md)

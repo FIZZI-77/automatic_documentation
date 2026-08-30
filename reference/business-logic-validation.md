@@ -1,127 +1,27 @@
-# Проверка покрытия бизнес-логики
+# Проверка итогового пакета документации
 
-Автоматическая проверка итогового пакета документации.
+Этот отчёт сформирован после финального редакторского прохода по русскому тексту.
 
-- Сервисов с разделом полной бизнес-логики: **15/15**
-- Сервисов с отдельной Eraser-схемой бизнес-процесса: **15/15**
-- Проверено локальных ссылок: **365**
-- Битых локальных ссылок: **0**
-- Некорректных `.eraserdiagram`: **0**
+## Итог
 
-```json
-{
-  "total_files": 111,
-  "markdown_files": 52,
-  "eraserdiagram_files": 59,
-  "services_documented": 15,
-  "services_with_business_diagram": 15,
-  "checked_relative_links": 365,
-  "broken_links": [],
-  "invalid_eraserdiagram_headers": [],
-  "eraserdiagram_types": {
-    "sequence-diagram": 41,
-    "entity-relationship-diagram": 15,
-    "cloud-architecture-diagram": 1,
-    "flow-chart": 2
-  },
-  "embedded_diagram_types": {
-    "entity-relationship-diagram": 15,
-    "sequence-diagram": 38,
-    "flow-chart": 6,
-    "cloud-architecture-diagram": 1
-  },
-  "missing_required_directories": [],
-  "service_pages": {
-    "auth": {
-      "business_logic_section": true,
-      "business_diagram_link": true,
-      "lines": 568,
-      "bytes": 36733
-    },
-    "profile": {
-      "business_logic_section": true,
-      "business_diagram_link": true,
-      "lines": 597,
-      "bytes": 36415
-    },
-    "department": {
-      "business_logic_section": true,
-      "business_diagram_link": true,
-      "lines": 292,
-      "bytes": 15634
-    },
-    "brigade": {
-      "business_logic_section": true,
-      "business_diagram_link": true,
-      "lines": 689,
-      "bytes": 38035
-    },
-    "ticket": {
-      "business_logic_section": true,
-      "business_diagram_link": true,
-      "lines": 568,
-      "bytes": 30531
-    },
-    "dispatch": {
-      "business_logic_section": true,
-      "business_diagram_link": true,
-      "lines": 399,
-      "bytes": 18722
-    },
-    "location": {
-      "business_logic_section": true,
-      "business_diagram_link": true,
-      "lines": 443,
-      "bytes": 20565
-    },
-    "routing": {
-      "business_logic_section": true,
-      "business_diagram_link": true,
-      "lines": 398,
-      "bytes": 18404
-    },
-    "file": {
-      "business_logic_section": true,
-      "business_diagram_link": true,
-      "lines": 357,
-      "bytes": 15706
-    },
-    "sla": {
-      "business_logic_section": true,
-      "business_diagram_link": true,
-      "lines": 455,
-      "bytes": 21771
-    },
-    "notification": {
-      "business_logic_section": true,
-      "business_diagram_link": true,
-      "lines": 529,
-      "bytes": 24444
-    },
-    "audit": {
-      "business_logic_section": true,
-      "business_diagram_link": true,
-      "lines": 261,
-      "bytes": 11239
-    },
-    "analytics": {
-      "business_logic_section": true,
-      "business_diagram_link": true,
-      "lines": 301,
-      "bytes": 13310
-    },
-    "report": {
-      "business_logic_section": true,
-      "business_diagram_link": true,
-      "lines": 388,
-      "bytes": 17539
-    },
-    "asset": {
-      "business_logic_section": true,
-      "business_diagram_link": true,
-      "lines": 606,
-      "bytes": 30264
-    }
-  }
-}
-```
+- Сервисов с полным шаблоном из 20 разделов: **15/15**
+- Markdown-файлов: **54**
+- `.eraserdiagram`: **59**
+- Проверено относительных ссылок: **358**
+- Битых относительных ссылок: **0**
+- Некорректных заголовков `.eraserdiagram`: **0**
+- Страниц сервисов со встроенным Eraser DSL: **0**
+- Найдено известных повреждённых смешанных фрагментов: **0**
+
+## Что проверялось
+
+1. Единая структура всех страниц сервисов.
+2. Наличие всех 20 обязательных разделов.
+3. Отсутствие Eraser DSL внутри Markdown-страниц сервисов.
+4. Корректность локальных ссылок на Markdown и `.eraserdiagram`.
+5. Корректность первой строки файлов `.eraserdiagram`.
+6. Отсутствие известных артефактов предыдущих автоматических замен текста.
+
+## Результат
+
+Пакет прошёл автоматическую структурную проверку. Английский оставлен там, где он является названием технологии, сервиса, метода, поля, таблицы, enum-значения, Kafka topic, SQL-конструкции или другого идентификатора из кода.

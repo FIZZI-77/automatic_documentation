@@ -1,6 +1,6 @@
 # Обзор системы
 
-> **Источник истины:** ветка `test`, commit `b944502fd1fd72ad91ab7a8f06851d90e7a5c19e`. Документация сверена с текущим кодом и манифестами Kubernetes.
+> **Источник истины:** ветка `test`, фиксация `b944502fd1fd72ad91ab7a8f06851d90e7a5c19e`. Документация сверена с текущим кодом и манифестами Kubernetes.
 
 ## Краткое описание системы
 
@@ -8,9 +8,9 @@ Automatic System — распределённая микросервисная �
 
 Основная серверная часть написана на **Go**. Внешний API предоставляется через **API Gateway**, принимающий HTTP/REST и вызывающий внутренние **gRPC/Protobuf** сервисы.
 
-Production-архитектура разделена на две принципиальные области:
+продакшен-архитектура разделена на две принципиальные области:
 
-- **Сетка прикладных сервисов** — Frontend, API Gateway и Go-сервисы без локального состояния с sidecar-контейнерами Istio и STRICT mTLS.
+- **Сетка прикладных сервисов** — Frontend, API Gateway и Go-сервисы без локального состояния с sidecar-контейнерами Istio и строгий mTLS.
 - **Инфраструктура с состоянием** — PostgreSQL/Patroni, Citus, PgBouncer, Kafka KRaft, Redis, MinIO, ClickHouse и Valhalla. Компоненты с состоянием намеренно находятся вне Istio mesh.
 
 Система сочетает:
@@ -65,13 +65,13 @@ Go-микросервисы
 automatic-system
 ```
 
-Production overlay включает:
+продакшен-overlay включает:
 
 ```text
 istio-injection=enabled
 ```
 
-для пространства имён, после чего stateful Deployments/StatefulSets явно патчатся:
+для пространства имён, после чего с состоянием Deployments/StatefulSets явно патчатся:
 
 ```text
 sidecar.istio.io/inject=false
@@ -91,12 +91,12 @@ sidecar.istio.io/inject=false
 | Location | Текущие позиции, история и геозоны | Redis + PostgreSQL/PostGIS | — | производитель |
 | Routing | Маршруты, ETA, ранжирование | PostgreSQL + Valhalla | Valhalla HTTP | производитель + потребитель |
 | Dispatch | Выбор бригады и оркестрация назначения | PostgreSQL | Ticket, Brigade, Location, Routing | нет активного производителя |
-| File | Метаданные файлов и жизненный цикл объектов | PostgreSQL + MinIO | — | Kafka не используется |
+| файл | Метаданные файлов и жизненный цикл объектов | PostgreSQL + MinIO | — | Kafka не используется |
 | SLA | SLA правила и сроки | PostgreSQL | — | потребитель + производитель |
 | Notification | Надёжно сохраняемые уведомления + оперативная рассылка | PostgreSQL + Redis | SMTP/FCM | потребитель |
-| Audit | Неизменяемая модель аудита | PostgreSQL | — | потребитель |
-| Analytics | Аналитическая модель для чтения | ClickHouse | — | потребитель |
-| Report | Асинхронное формирование PDF/XLSX/CSV | PostgreSQL | Analytics, File | потребитель + производитель |
+| аудит | Неизменяемая модель аудита | PostgreSQL | — | потребитель |
+| аналитика | Аналитическая модель для чтения | ClickHouse | — | потребитель |
+| Report | Асинхронное формирование PDF/XLSX/CSV | PostgreSQL | аналитика, файл | потребитель + производитель |
 | Asset | Реестр инфраструктурных объектов и модель риска отказа | PostgreSQL/PostGIS | — | производитель |
 
 ---
@@ -146,5 +146,5 @@ Kubernetes и Istio определяют уровень исполнения и 
 
 - [Входящий трафик и API Gateway](ingress-api-gateway.md)
 - [Взаимодействие сервисов](service-communication.md)
-- [Production-архитектура Kubernetes](kubernetes-production.md)
+- [продакшен-архитектура Kubernetes](kubernetes-production.md)
 - [Индекс сервисов](../services/README.md)

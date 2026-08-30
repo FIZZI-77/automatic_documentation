@@ -1,8 +1,8 @@
 # Automatic System — архитектурная документация
 
-Полная архитектурная документация платформы **Automatic System**, подготовленная для **GitHub + Eraser Git Sync**.
+Полная техническая и архитектурная документация платформы **Automatic System**, подготовленная для **GitHub + Eraser Git Sync**.
 
-**Источник истины:** branch `test`, commit `b944502fd1fd72ad91ab7a8f06851d90e7a5c19e`.
+**Источник истины:** ветка `test`, коммит `b944502fd1fd72ad91ab7a8f06851d90e7a5c19e`.
 
 ## Карта документации
 
@@ -12,7 +12,7 @@
 - [Входящий трафик и API Gateway](architecture/ingress-api-gateway.md)
 - [Взаимодействие сервисов](architecture/service-communication.md)
 - [Kafka и событийная архитектура](architecture/kafka-event-architecture.md)
-- [Production-архитектура Kubernetes](architecture/kubernetes-production.md)
+- [Продакшен-архитектура Kubernetes](architecture/kubernetes-production.md)
 - [Архитектура безопасности](architecture/security.md)
 - [Отказоустойчивость и высокая доступность](architecture/reliability-ha.md)
 - [Ограничения архитектуры и направления развития](architecture/caveats-roadmap.md)
@@ -39,26 +39,26 @@
 
 ### Платформа данных
 
-- [Платформа данных Index](data-platform/README.md)
+- [Обзор платформы данных](data-platform/README.md)
 - [PostgreSQL Platform и PgBouncer](data-platform/postgresql-platform.md)
-- [Ticket Citus Cluster](data-platform/ticket-citus.md)
+- [Кластер Ticket на Citus](data-platform/ticket-citus.md)
 - [Архитектура Redis](data-platform/redis.md)
 - [MinIO и объектное хранилище](data-platform/minio.md)
 - [Резервное копирование и восстановление](data-platform/backup-recovery.md)
 
-### Observability
+### Наблюдаемость
 
 - [Стек наблюдаемости](observability/README.md)
 - [Централизованные логи / ELK](observability/logging.md)
-- [Ограничения наблюдаемости в production](observability/production-caveats.md)
+- [Ограничения наблюдаемости в продакшене](observability/production-caveats.md)
 
 ### Эксплуатация
 
 - [CI/CD](operations/cicd.md)
 - [Согласованность данных и обработка отказов](operations/consistency-failure-handling.md)
-- [Production Hardening](operations/production-hardening.md)
-- [Suggested SLOs](operations/slos.md)
-- [Documentation Обслуживание](operations/documentation-maintenance.md)
+- [Усиление продакшен-конфигурации](operations/production-hardening.md)
+- [Рекомендуемые SLO](operations/slos.md)
+- [Сопровождение документации](operations/documentation-maintenance.md)
 
 ### Справочник
 
@@ -66,31 +66,30 @@
 - [Индекс методов сервисов](reference/service-method-index.md)
 - [Каталог событий](reference/event-catalog.md)
 - [Владение данными](reference/data-ownership.md)
-- [Eraser Diagram Sources](diagrams/README.md)
-
+- [Индекс бизнес-логики сервисов](reference/business-logic-index.md)
 - [HTTP API](reference/http-api.md)
 - [Карта портов](reference/ports.md)
 - [Карта исходников репозитория](reference/source-map.md)
+- [Исходники диаграмм Eraser](diagrams/README.md)
 
 ## Как использовать с Eraser
 
-1. Commit this `docs/` directory into the repository.
-2. Connect the repository to Eraser through Git Sync.
-3. Pull Markdown documents into the Eraser workspace.
-4. Keep the main Kubernetes architecture diagram on `architecture/system-overview.md` or as a linked Eraser diagram.
-5. Keep detailed sequence/event/data diagrams on `architecture/diagrams.md`.
+1. Поместите эту директорию `docs/` в репозиторий и закоммитьте изменения.
+2. Подключите репозиторий к Eraser через Git Sync.
+3. Выполните Pull в Eraser.
+4. Используйте Markdown как основной технический справочник.
+5. Открывайте `.eraserdiagram` из `diagrams/` для редактирования схем.
+6. При необходимости встраивайте отрисованные диаграммы в Eraser Document как Figure.
 
 ## Правило актуальности документации
 
-When code and old prose disagree, prefer:
+Если документация расходится с реализацией, приоритет имеют:
 
 ```text
-current runtime code
-+ current Kubernetes manifests
+текущий runtime-код
++ актуальные Kubernetes-манифесты
++ текущие SQL-миграции
++ фактическое подключение gRPC/Kafka-зависимостей
 ```
 
-Then update the documentation and architecture diagrams accordingly.
-
-## Бизнес-логика
-
-- [Индекс бизнес-логики сервисов](reference/business-logic-index.md)
+После изменения реализации необходимо обновить соответствующую страницу сервиса и связанные диаграммы.

@@ -8,8 +8,8 @@ Ticket > Dispatch: NEW ticket + destination
 Dispatch > Brigade [icon: users]: GetAvailableBrigades(department,skills,point)
 Brigade > Dispatch: candidate brigade IDs
 Dispatch > Location [icon: map-pin]: GetCurrentLocations(candidate IDs)
-Location > Dispatch: fresh positions
-Dispatch > Routing [icon: route]: RankCandidates(destination, positions)
+Location > Dispatch: fresh позицияs
+Dispatch > Routing [icon: route]: RankCandidates(destination, позицияs)
 Routing > Dispatch: ranked ETA/distance
 Dispatch > Gateway: candidates
 Gateway > Client: preview

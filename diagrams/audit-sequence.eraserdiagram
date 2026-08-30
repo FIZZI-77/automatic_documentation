@@ -1,7 +1,7 @@
 sequence-diagram
 typeface clean
 autoNumber on
-Kafka [icon: kafka] --> Audit [icon: shield-check]: domain event
+Kafka [icon: kafka] --> Audit [icon: shield-check]: доменное событие
 Audit > Audit: normalize/sanitize event
 Audit > PostgreSQL [icon: postgresql]: INSERT audit_entries
 alt [label: first topic+event_id] {

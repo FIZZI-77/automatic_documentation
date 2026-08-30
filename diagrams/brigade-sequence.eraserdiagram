@@ -2,7 +2,7 @@ sequence-diagram
 typeface clean
 autoNumber on
 Admin [icon: user] > Gateway [icon: gateway]: Add brigade member
-Gateway > Brigade [icon: server]: AddBrigadeMember
+Gateway > Brigade [icon: server]: Добавить участника бригады
 Brigade > PostgreSQL [icon: postgresql]: Load brigade
 Brigade > Profile [icon: server]: Check/resolve work profile if required
 Brigade > Brigade: validate department + role + active membership

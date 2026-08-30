@@ -5,13 +5,13 @@ Client [icon: user] > Gateway [icon: gateway]: Create upload metadata
 Gateway > FileService [icon: server]: CreateUpload(name,type,size,checksum)
 FileService > FileService: validate MIME/size/owner
 FileService > PostgreSQL [icon: postgresql]: INSERT file(PENDING_UPLOAD)
-FileService > MinIO [icon: minio]: create presigned PUT URL
+FileService > MinIO [icon: minio]: create подписанный временный PUT URL
 FileService > Gateway: file + upload URL + expiry
 Gateway > Client: presigned URL
 Client > MinIO: PUT binary directly
 Client > Gateway: ConfirmUpload(file_id)
 Gateway > FileService: Confirm
 FileService > MinIO: HEAD/stat object
-FileService > FileService: verify size/content metadata
+FileService > FileService: подтвердить size/content metadata
 FileService > PostgreSQL: status -> UPLOADED
 FileService > Gateway: confirmed file

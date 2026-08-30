@@ -1,7 +1,7 @@
 sequence-diagram
 typeface clean
 autoNumber on
-Kafka [icon: kafka] --> Analytics [icon: bar-chart-3]: domain event
+Kafka [icon: kafka] --> Analytics [icon: bar-chart-3]: доменное событие
 Analytics > Analytics: normalize dimensions from payload
 Analytics > ClickHouse [icon: clickhouse]: INSERT domain_events(version)
 ClickHouse > Analytics: accepted

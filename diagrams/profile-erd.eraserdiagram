@@ -14,7 +14,7 @@ work_profiles [icon: briefcase, color: blue] {
   user_profile_id uuid fk unique
   department_id uuid
   employee_number varchar unique
-  position varchar
+  позиция varchar
   status varchar
   deactivated_at timestamptz
 }

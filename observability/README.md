@@ -1,10 +1,10 @@
 # Стек наблюдаемости
 
-> **Источник истины:** ветка `test`, commit `b944502fd1fd72ad91ab7a8f06851d90e7a5c19e`. Документация сверена с текущим кодом и манифестами Kubernetes.
+> **Источник истины:** ветка `test`, фиксация `b944502fd1fd72ad91ab7a8f06851d90e7a5c19e`. Документация сверена с текущим кодом и манифестами Kubernetes.
 
-## Observability
+## наблюдаемость
 
-Все серверная часть services и API Gateway инициализируют OpenTelemetry.
+Все серверная часть сервисы и API Gateway инициализируют OpenTelemetry.
 
 OTel Collector принимает:
 
@@ -26,13 +26,13 @@ Collector формирует:
 - метрики графа сервисов;
 - exemplars.
 
-Health-check spans фильтруются.
+состояние-проверка spans фильтруются.
 
-Dependency transform выставляет `peer.service` для PostgreSQL и Kafka.
+зависимость transform выставляет `peer.service` для PostgreSQL и Kafka.
 
 ## Jaeger
 
-Traces отправляются в Jaeger через OTLP.
+трассировки отправляются в Jaeger через OTLP.
 
 Collector включает очередь отправки и повтор отправки при ошибке.
 
@@ -42,7 +42,7 @@ Prometheus собирает:
 - метрики приложений;
 - OTel метрики, производные от трассировок;
 - Istio sidecars;
-- Istio control plane;
+- Istio управление слой;
 - PostgreSQL exporters;
 - Patroni;
 - PgBouncer exporter;
@@ -54,7 +54,7 @@ Prometheus собирает:
 - node-exporter;
 - kubelet;
 - cAdvisor;
-- etcd metrics.
+- etcd метрики.
 
 ## Grafana
 
@@ -62,7 +62,7 @@ Prometheus собирает:
 - Prometheus;
 - Jaeger.
 
-Поддерживаются exemplar links metrics -> traces.
+Поддерживаются exemplar ссылки метрики -> трассировки.
 
 ## Kiali
 
@@ -73,7 +73,7 @@ k8s/mesh/kiali-values.yaml
 k8s/mesh/kiali-values-prod.yaml
 ```
 
-Но Kiali не входит непосредственно в prod Kustomization aggregate и устанавливается отдельно как компонент платформы.
+Но Kiali не входит непосредственно в продакшен Kustomization агрегат и устанавливается отдельно как компонент платформы.
 
 ---
 
@@ -83,5 +83,5 @@ k8s/mesh/kiali-values-prod.yaml
 ## Связанные разделы
 
 - [Централизованные логи / ELK](logging.md)
-- [Production Caveats](production-caveats.md)
+- [продакшен Caveats](production-caveats.md)
 - [Suggested SLOs](../operations/slos.md)

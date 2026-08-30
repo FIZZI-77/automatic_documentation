@@ -12,5 +12,5 @@ loop [label: each mapped skill] {
 }
 Profile > PostgreSQL: создать событие в outbox
 Profile > Gateway: certification + skill grants
-Profile --> Kafka [icon: kafka]: profile event via outbox relay
+Profile --> Kafka [icon: kafka]: profile event через outbox relay
 Kafka --> Brigade [icon: server]: update worker-skill projection

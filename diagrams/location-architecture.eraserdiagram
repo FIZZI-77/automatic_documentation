@@ -10,9 +10,9 @@ RedisStream [label: "Redis Stream locations:events", icon: list, color: red]
 Relay [label: "Kafka relay", icon: send, color: purple]
 Kafka [icon: kafka, color: purple]
 
-Transponder > LocationAPI: POST /v1/positions
+Transponder > LocationAPI: POST /v1/позицияs
 LocationAPI > Redis: atomic current state + GEO + sequence
-LocationAPI > HistoryBuffer: enqueue position
+LocationAPI > HistoryBuffer: enqueue позиция
 HistoryBuffer > PostGIS: pgx.CopyFrom batch
 LocationAPI > RedisStream: BrigadeSignalLost only
 RedisStream > Relay: consumer group

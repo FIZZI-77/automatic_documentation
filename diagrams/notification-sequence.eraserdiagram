@@ -1,7 +1,7 @@
 sequence-diagram
 typeface clean
 autoNumber on
-Kafka [icon: kafka] --> Notification [icon: bell]: domain event
+Kafka [icon: kafka] --> Notification [icon: bell]: доменное событие
 Notification > PostgreSQL [icon: postgresql]: check event_inbox
 Notification > Notification: resolve recipients + template + preferences
 Notification > PostgreSQL: BEGIN

@@ -1,16 +1,16 @@
-# Импорт в Eraser и Git Sync
+# Импорт документации в Eraser и Git Sync
 
-Документация предназначена для хранения в GitHub и чтения/редактирования через Eraser Git Sync.
+Документация рассчитана на хранение в GitHub и чтение/редактирование через Eraser Git Sync.
 
 ## 1. Размещение документации в репозитории
 
-Распакуйте ZIP так, чтобы в repository root появилась:
+Распакуйте ZIP так, чтобы в корне репозитория появилась директория:
 
 ```text
 docs/
 ```
 
-Commit/push эти файлы в branch, из которой Eraser выполняет Pull.
+После этого закоммитьте изменения и отправьте их в ветку, из которой Eraser выполняет Pull.
 
 ## 2. Markdown-страницы
 
@@ -20,73 +20,73 @@ Commit/push эти файлы в branch, из которой Eraser выполн
 docs/README.md
 ```
 
-Detailed service pages:
+Подробные страницы сервисов:
 
 ```text
 docs/services/*.md
 ```
 
-## 3. Встроенные диаграммы
+Каждый сервис описан по единому шаблону из 20 разделов: назначение, границы ответственности, внутреннее устройство, доменные сущности, БД, машины состояний, полная бизнес-логика, авторизация, транзакции, конкурентный доступ, идемпотентность, Kafka, фоновые обработчики, внешние зависимости, отказоустойчивость, инварианты, особые случаи, диаграммы последовательностей, ERD и ограничения текущей реализации.
 
-Service pages содержат Eraser diagram-as-code fenced blocks:
+## 3. Диаграммы
 
-```text
-entity-relationship-diagram
-sequence-diagram
-cloud-architecture-diagram
-flowchart-diagram
-```
+В этой версии Eraser DSL **не встраивается внутрь Markdown как fenced-code block**, потому что при Git Sync такой блок отображается как обычный код.
 
-Они являются исходным DSL диаграмм.
-
-Eraser поддерживает diagram code blocks в Document model. При сохранении уже отрисованной диаграммы обратно в GitHub через Git Sync Eraser обычно экспортирует render как PNG в root folder `/.eraser`, а исходный DSL embedded diagram не сохраняет как отдельный editable diagram.
-
-Поэтому этот package дополнительно хранит исходники в:
+Редактируемые исходники диаграмм хранятся отдельно:
 
 ```text
 docs/diagrams/*.eraserdiagram
 ```
 
-## 4. Если после Git Pull диаграмма отображается как код
+Первая строка `.eraserdiagram` определяет тип диаграммы, например:
 
-Это не потеря данных. Есть два варианта:
+```text
+sequence-diagram
+entity-relationship-diagram
+cloud-architecture-diagram
+flow-chart
+```
 
-1. Создать diagram в Eraser и вставить содержимое соответствующего block.
-2. Открыть `.eraserdiagram` source через Eraser VS Code extension и редактировать diagram-as-code там.
+В Markdown-страницах находятся ссылки на соответствующие исходники диаграмм.
 
-`.eraserdiagram` содержит тип diagram в первой строке.
+## 4. Работа с диаграммами в Eraser
 
-## 5. Рекомендуемая организация страниц в Eraser
+Если нужно отобразить схему непосредственно на Canvas:
 
-Используйте режим `Both`:
+1. Откройте соответствующий `.eraserdiagram`.
+2. Используйте его как исходник Diagram-as-Code.
+3. При необходимости вставьте отрисованную диаграмму в нужный Eraser Document как Figure.
+
+Рекомендуемый режим работы с документацией:
 
 ```text
 Document | Both | Canvas
 ```
 
-На Document держите:
-- purpose;
-- methods;
-- schema descriptions;
-- constraints;
-- workflows.
+В Document удобно держать:
+- назначение и границы сервиса;
+- описание БД;
+- методы и бизнес-логику;
+- инварианты и сценарии отказов.
 
-На Canvas держите:
-- main architecture;
-- крупные sequence/ER diagrams.
+На Canvas удобно держать:
+- общую архитектуру;
+- ERD;
+- диаграммы последовательностей;
+- сложные процессы и взаимодействия сервисов.
 
-## 6. Рекомендуемый порядок работы
+## 5. Рекомендуемый порядок обновления документации
 
-При изменении architecture:
+При изменении архитектуры сверяйте документацию в следующем порядке:
 
 ```text
-1. models / service code
-2. repository + SQL migrations
-3. cmd/server dependency wiring
-4. Kafka wiring
-5. Kubernetes manifests
-6. documentation
-7. diagrams
+1. models и service-код
+2. repository и SQL-миграции
+3. cmd/server и фактическое подключение зависимостей
+4. Kafka producers/consumers/outbox/inbox
+5. Kubernetes-манифесты
+6. Markdown-документация
+7. .eraserdiagram
 ```
 
-Не восстанавливайте связи только по старым README, если current code говорит другое.
+Если старый README противоречит текущему коду или production-манифестам, приоритет имеют фактическая реализация и актуальные манифесты.

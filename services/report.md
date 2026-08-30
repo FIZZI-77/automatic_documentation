@@ -1,30 +1,30 @@
 # Report Service — подробная документация
 
-> **Источник истины:** `automatic_system`, ветка `test`, commit `b944502fd1fd72ad91ab7a8f06851d90e7a5c19e`. Страница построена по текущим models, service/repository, handlers, workers/consumers и migrations.
+> **Источник истины:** `automatic_system`, ветка `test`, фиксация `b944502fd1fd72ad91ab7a8f06851d90e7a5c19e`. Страница построена по текущим модели, сервис/репозиторий данных, обработчики, фоновые обработчики/потребители событий и миграции.
 
 ## 1. Назначение сервиса
 
-Report Service — asynchronous document-generation доменный контекст.
+Report Service — асинхронный документ-формирование доменный контекст.
 
-Он не должен сам делать тяжёлые joins по operational PostgreSQL. Источник analytical datasets:
+Он не должен сам делать тяжёлые joins по операционный PostgreSQL. Источник аналитический наборы данных:
 
 ```text
 Analytics Service
 ```
 
-Хранение generated binary:
+Хранение сформированный бинарный:
 
 ```text
 File Service -> MinIO/S3
 ```
 
-Report хранит только job state и logical `file_id`.
+Report хранит только состояние задания и логический `file_id`.
 
 ## 2. Границы ответственности
 
-**Владеет:** report jobs, filters, requester/roles snapshot, status/error, file_id.
+**Владеет:** задания формирования отчётов, фильтры, инициатор/роли снимок состояния, статус/error, file_id.
 
-**Не владеет:** analytics dataset и binary artifact.
+**Не владеет:** аналитика набор данных и бинарный артефакт.
 
 ## 3. Внутреннее устройство
 
@@ -52,11 +52,11 @@ Repository / ports
 DB / external systems
 ```
 
-Handler отвечает за транспортные данные и actor metadata, Service — за бизнес-правила и orchestration, Repository — за атомарные операции хранилища.
+обработчик отвечает за транспортные данные и метаданные инициатора, сервис — за бизнес-правила и оркестрация, репозиторий данных — за атомарные операции хранилища.
 
 ## 4. Доменные сущности
 
-Доменные структуры и DTO определены в `models/`; persistence-представление подробно разобрано в разделе 5.
+Доменные структуры и DTO определены в `models/`; представление данных в хранилище подробно разобрано в разделе 5.
 
 ## 5. База данных
 
@@ -65,85 +65,85 @@ Handler отвечает за транспортные данные и actor met
 
 ### `reports`
 
-Очередь и durable state generic analytical report jobs.
+Очередь и надёжно сохраняемый состояние generic аналитический задания формирования отчётов.
 
-| Поле | Тип | Ограничения / default | Зачем нужно |
+| Поле | Тип | Ограничения / по умолчанию | Зачем нужно |
 | --- | --- | --- | --- |
 | `id` | `UUID` | PK, gen_random_uuid() | Первичный ключ сущности. |
-| `requested_by` | `UUID` | NOT NULL | User, инициировавший report. |
-| `actor_roles` | `TEXT[]` | default `{}` | Snapshot roles для authorization/filter semantics фоновый обработчик-а. |
-| `name` | `VARCHAR(160)` | NOT NULL | Название output document. |
+| `requested_by` | `UUID` | NOT NULL | пользователь, инициировавший формирование отчёта. |
+| `actor_roles` | `TEXT[]` | по умолчанию `{}` | снимок состояния роли для авторизация/фильтр семантика фоновый обработчик-а. |
+| `name` | `VARCHAR(160)` | NOT NULL | название выходного документа. |
 | `type` | `VARCHAR(32)` | CHECK | `TICKET_OVERVIEW\|SLA_SUMMARY\|TICKET_BREAKDOWN\|DAILY_TICKETS`. |
 | `format` | `VARCHAR(8)` | CHECK | `PDF\|XLSX\|CSV`. |
-| `status` | `VARCHAR(16)` | default PENDING, CHECK | `PENDING\|PROCESSING\|COMPLETED\|FAILED\|CANCELED`. |
-| `filter` | `JSONB` | default `{}` | Serialized analytics filter snapshot. |
-| `file_id` | `UUID` | NULL | Logical File Service ID generated artifact. |
-| `error` | `TEXT` | NULL | Последняя generation error. |
-| `attempts` | `INTEGER` | default 0 | повторная попытка count. |
-| `created_at` | `TIMESTAMPTZ` | default now() | Время создания записи; используется для аудита, сортировки и политик хранения и типовых запросов. |
-| `updated_at` | `TIMESTAMPTZ` | default now() | Время последнего изменения записи. |
-| `completed_at` | `TIMESTAMPTZ` | NULL | Когда artifact готов. |
+| `status` | `VARCHAR(16)` | по умолчанию `PENDING`, CHECK | `PENDING\|PROCESSING\|COMPLETED\|FAILED\|CANCELED`. |
+| `filter` | `JSONB` | по умолчанию `{}` | Serialized аналитика фильтр снимок состояния. |
+| `file_id` | `UUID` | NULL | логический ID сформированного артефакта в File Service. |
+| `error` | `TEXT` | NULL | последняя ошибка формирования. |
+| `attempts` | `INTEGER` | по умолчанию 0 | повторная попытка количество. |
+| `created_at` | `TIMESTAMPTZ` | по умолчанию now() | Время создания записи; используется для аудита, сортировки и политик хранения и типовых запросов. |
+| `updated_at` | `TIMESTAMPTZ` | по умолчанию now() | Время последнего изменения записи. |
+| `completed_at` | `TIMESTAMPTZ` | NULL | Когда артефакт готов. |
 
 **Индексы и типовые запросы**
 
-- `(requested_by,created_at DESC)` — user report история.
-- Partial `reports_pending_idx(created_at) WHERE status=PENDING` — фоновый обработчик queue.
+- `(requested_by,created_at DESC)` — пользователь report история.
+- частичный `reports_pending_idx(created_at) WHERE status=PENDING` — фоновый обработчик очередь.
 
 ### `outbox_events`
 
-Report completion/жизненный цикл events для Kafka.
+Report completion/жизненный цикл события для Kafka.
 
-| Поле | Тип | Ограничения / default | Зачем нужно |
+| Поле | Тип | Ограничения / по умолчанию | Зачем нужно |
 | --- | --- | --- | --- |
 | `id` | `UUID` | PK | Первичный ключ сущности. |
-| `aggregate_id` | `UUID` | NOT NULL | Report ID. |
+| `aggregate_id` | `UUID` | NOT NULL | ID отчёта. |
 | `event_type` | `TEXT` | NOT NULL | Тип доменного/интеграционного события. |
 | `payload` | `JSONB` | NOT NULL | Сериализованное тело события; JSONB позволяет сохранять контракт события без жёсткой табличной схемы. |
-| `status` | `TEXT` | default PENDING | Текущее состояние сущности/процесса; допустимые значения ограничиваются доменной машиной состояний. |
-| `attempts` | `INTEGER` | default 0 | Количество попыток обработки/доставки; используется повторных попыток с задержкой логикой. |
-| `next_attempt_at` | `TIMESTAMPTZ` | default now() | Не раньше какого момента фоновый обработчик может повторить обработку. |
+| `status` | `TEXT` | по умолчанию `PENDING` | Текущее состояние сущности/процесса; допустимые значения ограничиваются доменной машиной состояний. |
+| `attempts` | `INTEGER` | по умолчанию 0 | Количество попыток обработки/доставки; используется повторных попыток с задержкой логикой. |
+| `next_attempt_at` | `TIMESTAMPTZ` | по умолчанию now() | Не раньше какого момента фоновый обработчик может повторить обработку. |
 | `locked_at` | `TIMESTAMPTZ` | NULL | Время захвата записи фоновый обработчик-ом; помогает координировать конкурентных потребители/фоновые обработчики. |
 | `sent_at` | `TIMESTAMPTZ` | NULL | Время успешной публикации/доставки. |
 | `last_error` | `TEXT` | NULL | Последняя техническая ошибка; нужна для диагностики и политики повторных попыток. |
-| `created_at` | `TIMESTAMPTZ` | default now() | Время создания записи; используется для аудита, сортировки и политик хранения и типовых запросов. |
+| `created_at` | `TIMESTAMPTZ` | по умолчанию now() | Время создания записи; используется для аудита, сортировки и политик хранения и типовых запросов. |
 
 **Индексы и типовые запросы**
 
-- Partial pending index `(next_attempt_at,created_at) WHERE status IN(PENDING,FAILED)`.
+- частичный ожидание индекс `(next_attempt_at,created_at) WHERE status IN(PENDING,FAILED)`.
 
 ### Почему модель сделана именно так
 
-Queue state хранится в PostgreSQL, а большие bytes — File/MinIO; это позволяет retries и горизонтальные workers.
+очередь состояние хранится в PostgreSQL, а большие bytes — файл/MinIO; это позволяет повторные попытки и горизонтальные фоновые обработчики.
 
-Логические UUID другого сервиса не превращаются в cross-service FK: такая целостность проверяется доменным вызовом, событием или reconciliation.
+Логические UUID другого сервиса не превращаются в межсервисный внешний ключ: такая целостность проверяется доменным вызовом, событием или сверка и восстановление согласованности.
 
 ## 6. Машины состояний
 
 `PENDING -> PROCESSING -> COMPLETED|FAILED`; `PENDING -> CANCELED`; `FAILED -> Retry -> PENDING`.
 
-### Связанные flow-схемы
+### Связанные процесс-схемы
 
 - [`report-business-logic.eraserdiagram`](../diagrams/report-business-logic.eraserdiagram)
 
 ## 7. Полная бизнес-логика
 
-### 7.1. Все операции текущего Service layer
+### 7.1. Все операции текущего сервис слой
 
 | Операция | Назначение | Проверки | Изменения / эффекты |
 |---|---|---|---|
-| `Create` | Создание сущности/факта | validation, auth, uniqueness/текущее состояние | локальная запись; история/outbox/derived effects где предусмотрено |
-| `Get` | Чтение/выборка | ID/filter + access область доступа | только чтение |
-| `List` | Чтение/выборка | ID/filter + access область доступа | только чтение |
-| `Cancel` | Доменный transition | текущее состояние + auth | status/история/outbox/побочные эффекты |
-| `Retry` | Доменный transition | текущее состояние + auth | status/история/outbox/побочные эффекты |
-| `Download` | Выдать доступ к файлу | владелецship/status | presigned URL |
-| `ProcessNext` | Фоновая обработка | claim/due/текущее состояние | transition/event/retry |
+| `Create` | Создание сущности/факта | проверка, auth, уникальность/текущее состояние | локальная запись; история/outbox/производный эффекты где предусмотрено |
+| `Get` | Чтение/выборка | ID/фильтр + доступ область доступа | только чтение |
+| `List` | Чтение/выборка | ID/фильтр + доступ область доступа | только чтение |
+| `Cancel` | Доменный переход | текущее состояние + авторизация | статус, история, outbox и побочные эффекты |
+| `Retry` | Доменный переход | текущее состояние + авторизация | статус, история, outbox и побочные эффекты |
+| `Download` | Выдать доступ к файлу | владение/статус | подписанный временный URL |
+| `ProcessNext` | Фоновая обработка | захват/due/текущее состояние | переход/событие/повторная попытка |
 
-Report Service реализует асинхронную очередь тяжёлых PDF/XLSX/CSV задач. HTTP/gRPC create не ждёт ClickHouse, renderer и MinIO.
+Report Service реализует асинхронную очередь тяжёлых PDF/XLSX/CSV задач. HTTP/gRPC создание не ждёт ClickHouse, renderer и MinIO.
 
 ### Создание job
 
-`Create` валидирует input и создаёт `PENDING` report. Сохраняются requester, actor roles snapshot, filters, type/format. Snapshot ролей нужен, потому что background worker выполняется позже без исходного request context.
+`Create` валидирует входные данные и создаёт `PENDING` report. Сохраняются инициатор, роли инициатора снимок состояния, фильтры, type/format. снимок состояния ролей нужен, потому что фоновый обработчик выполняется позже без исходного запрос context.
 
 ### Доступ
 
@@ -151,119 +151,119 @@ Report Service реализует асинхронную очередь тяжё
 
 `List`: привилегированный видит общий набор; обычный actor автоматически ограничивается своими jobs.
 
-`Cancel/Retry` сначала вызывают `Get`, поэтому владелецship нельзя обойти прямым operation ID. Невозможный repository transition преобразуется в `ErrInvalidState`.
+`Cancel/Retry` сначала вызывают `Get`, поэтому владение нельзя обойти прямым операция ID. Невозможный репозиторий данных переход преобразуется в `ErrInvalidState`.
 
 ### `Download`
 
 - доступ проверен;
 - report должен быть `COMPLETED`;
 - `file_id` обязателен;
-- File Service выдаёт presigned URL.
+- File Service выдаёт подписанный временный URL.
 
-### Worker — `ProcessNext`
+### фоновый обработчик — `ProcessNext`
 
 1. `repo.Claim` выбирает один job.
-2. Пустая queue (`pgx.ErrNoRows`) → `processed=false`, не ошибка.
-3. Claim переводит job в `PROCESSING`, используя `FOR UPDATE SKIP LOCKED`.
-4. Analytics формирует dataset.
-5. Generator создаёт artifact.
-6. File integration загружает artifact и возвращает `file_id`.
+2. Пустая очередь (`pgx.ErrNoRows`) → `processed=false`, не ошибка.
+3. захват переводит job в `PROCESSING`, используя `FOR UPDATE SKIP LOCKED`.
+4. аналитика формирует набор данных.
+5. Generator создаёт артефакт.
+6. файл интеграция загружает артефакт и возвращает `file_id`.
 7. `repo.Complete` → `COMPLETED`.
 8. Любая ошибка → `repo.Fail(reason)`.
 
 [Диаграмма вынесена в отдельный `.eraserdiagram`; см. разделы 18–19.]
 
-### Параллельные workers
+### Параллельные фоновые обработчики
 
-`SKIP LOCKED` не даёт двум replicas забрать один job. Horizontal scaling безопасен при условии, что recovery для зависшего PROCESSING состояния настроен repository/операционно.
+`SKIP LOCKED` не даёт двум реплики забрать один job. Horizontal scaling безопасен при условии, что recovery для зависшего обработка состояния настроен репозиторий данных/операционно.
 
-### Retry
+### повторная попытка
 
-Retry возвращает существующий failed job в очередь, не создавая новый logical report ID. Это сохраняет историю одной задачи.
+повторная попытка возвращает существующий неуспешный job в очередь, не создавая новый логический report ID. Это сохраняет историю одной задачи.
 
 ### Транзакционные границы
 
-PostgreSQL, Analytics и File/MinIO не образуют общую transaction. Возможны partial failures:
-- dataset/render failure → FAILED;
-- upload failure → FAILED;
-- upload успешен, а DB Complete упал → потенциальный orphan object; требуется reconciliation/cleanup;
-- Kafka result publication защищается outbox.
+PostgreSQL, аналитика и файл/MinIO не образуют общую транзакция. Возможны частичный сбои:
+- набор данных/отрисованное изображение сбой → неуспешный;
+- загрузка сбой → неуспешный;
+- загрузка успешен, а DB Complete упал → потенциальный объект без связанной записи БД; требуется сверка и восстановление согласованности/очистка;
+- Kafka результат publication защищается outbox.
 
 ### Ключевые инварианты
 
-- Create не блокируется генерацией;
+- создание не блокируется генерацией;
 - только владелец/привилегированный управляет job;
-- Download только `COMPLETED + file_id`;
-- один job одновременно обрабатывает один worker;
-- failure сохраняется в состоянии job;
-- bytes живут в File/MinIO, а не в Report DB;
-- Ticket получает completion integration через event, не cross-DB write.
+- скачивание только `COMPLETED + file_id`;
+- один job одновременно обрабатывает один фоновый обработчик;
+- сбой сохраняется в состоянии job;
+- bytes живут в файл/MinIO, а не в Report DB;
+- Ticket получает completion интеграция через событие, не cross-DB запись.
 
 ## 8. Авторизация
 
-Owner работает со своим report; admin/dispatcher привилегированный. ProcessNext — internal.
+владелец работает со своим report; администратор/диспетчер привилегированный. ProcessNext — внутренний.
 
-Gateway-auth не заменяет доменные проверки: владелецship, Department/Brigade область доступа и текущее состояние проверяются там, где сервис владеет моделью.
+Gateway-auth не заменяет доменные проверки: владение, Department/Brigade область доступа и текущее состояние проверяются там, где сервис владеет моделью.
 
 ## 9. Транзакционные границы
 
-Claim/Complete/Fail локальны. Analytics query, generation, File upload вне Report transaction.
+захват/Complete/Fail локальны. аналитика запрос, формирование, файл загрузка вне Report транзакция.
 
-ACID заканчивается на локальном хранилище сервиса. gRPC/Kafka/S3/SMTP вызовы не являются частью PostgreSQL transaction.
+ACID заканчивается на локальном хранилище сервиса. gRPC/Kafka/S3/SMTP вызовы не являются частью PostgreSQL транзакция.
 
 ## 10. Конкурентный доступ
 
-`FOR UPDATE SKIP LOCKED` выдаёт job одному worker; repository state guards Cancel/Retry.
+`FOR UPDATE SKIP LOCKED` выдаёт job одному фоновый обработчик; репозиторий данных состояние guards Cancel/повторная попытка.
 
 ## 11. Идемпотентность
 
-Stable report ID/state; Retry переиспользует job, не создаёт новый.
+Stable report ID/состояние; повторная попытка переиспользует job, не создаёт новый.
 
 ## 12. Kafka
 
 **Публикует:** `reports.events.v1` через outbox.
 
-**Получает:** Ticket/completion events согласно текущий wiring.
+**Получает:** Ticket/completion события согласно текущий wiring.
 
 ## 13. Фоновые обработчики
 
-ProcessNext worker + outbox relay + completion/Ticket consumer.
+ProcessNext фоновый обработчик + outbox relay + completion/Ticket потребитель событий.
 
 ## 14. Внешние зависимости
 
-PostgreSQL; Analytics; File/MinIO; generator; Kafka.
+PostgreSQL; аналитика; файл/MinIO; generator; Kafka.
 
 ## 15. Работа при отказах
 
-**Analytics unavailable**  
-Job → FAILED/повторная попытка; core platform продолжает работать.
+**аналитика недоступен**  
+Job → неуспешный/повторная попытка; core платформа продолжает работать.
 
-**Generation error**  
-No File upload; сохраняется error.
+**формирование error**  
+No файл загрузка; сохраняется error.
 
-**File upload failed**  
-Report не становится COMPLETED; повторная попытка должен избегать orphan duplicate objects либо использовать deterministic/idempotent upload semantics.
+**файл загрузка неуспешный**  
+Report не становится завершённый; повторная попытка должен избегать orphan повторный objects либо использовать deterministic/idempotent загрузка семантика.
 
-**фоновый обработчик dies after claim**  
-Claim repository должен возвращать stale PROCESSING rows в политики повторных попыток/recovery state.
+**Фоновый обработчик аварийно завершается после захвата задания**  
+захват репозиторий данных должен возвращать stale обработка строки в политики повторных попыток/recovery состояние.
 
-**Kafka недоступна after completion**  
-Report state commits, outbox delivers completion event later.
+**Kafka недоступна после завершения задания**  
+Report состояние commits, outbox delivers completion событие later.
 
 ## 16. Инварианты
 
-- один job -> один worker;
-- Download только COMPLETED+file_id;
-- владелец/привилегированный access;
-- artifact хранит File Service.
+- один job -> один фоновый обработчик;
+- скачивание только завершённый+file_id;
+- владелец/привилегированный доступ;
+- артефакт хранит File Service.
 
 ## 17. Особые случаи
 
-Actor roles snapshot-ятся в job. Retry сохраняет report ID. File upload после generation — отдельный побочный эффект.
+роли инициатора снимок состояния-ятся в job. повторная попытка сохраняет report ID. файл загрузка после формирование — отдельный побочный эффект.
 
-## 18. Sequence diagrams
+## 18. Диаграммы последовательностей
 
-Eraser DSL не встраивается в Markdown fenced-code, потому что Git Sync показывает такой блок как обычный код. Используются отдельные `.eraserdiagram`:
+Eraser DSL не встраивается в Markdown блок кода, потому что Git синхронный показывает такой блок как обычный код. Используются отдельные `.eraserdiagram`:
 
 - [`report-business-logic.eraserdiagram`](../diagrams/report-business-logic.eraserdiagram)
 - [`report-sequence-2.eraserdiagram`](../diagrams/report-sequence-2.eraserdiagram)
@@ -277,10 +277,10 @@ Eraser DSL не встраивается в Markdown fenced-code, потому �
 
 ## 20. Известные ограничения реализации
 
-- Analytics eventual freshness.
-- File upload + Complete не атомарны, возможен orphan.
-- PROCESSING recovery policy нужно operationally тестировать.
+- аналитика eventual актуальность.
+- файл загрузка + Complete не атомарны, возможен orphan.
+- обработка recovery политика нужно operationally тестировать.
 
 ---
 
-[К индексу сервисов](README.md) · [Индекс бизнес-логики](../reference/business-logic-index.md) · [Владение данными](../reference/data-владелецship.md)
+[К индексу сервисов](README.md) · [Индекс бизнес-логики](../reference/business-logic-index.md) · [Владение данными](../reference/data-ownership.md)

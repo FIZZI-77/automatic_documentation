@@ -1,10 +1,10 @@
 # HTTP API
 
-> **Источник истины:** ветка `test`, commit `b944502fd1fd72ad91ab7a8f06851d90e7a5c19e`. Документация сверена с текущим кодом и манифестами Kubernetes.
+> **Источник истины:** ветка `test`, фиксация `b944502fd1fd72ad91ab7a8f06851d90e7a5c19e`. Документация сверена с текущим кодом и манифестами Kubernetes.
 
 ## HTTP API Gateway
 
-Все группы кроме Публичные методы Auth, JWKS и health защищены JWT middleware.
+Все группы кроме Публичные методы Auth, JWKS и состояние защищены JWT middleware.
 
 ## Проверка состояния
 
@@ -261,14 +261,14 @@ POST /notifications/templates/list
 POST /notifications/deliveries/list
 ```
 
-## Audit
+## аудит
 
 ```text
 POST /audit/get
 POST /audit/list
 ```
 
-## Analytics
+## аналитика
 
 ```text
 POST /analytics/tickets/overview
